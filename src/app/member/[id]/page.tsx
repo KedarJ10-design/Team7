@@ -143,13 +143,13 @@ export default function MemberProfilePage({
 
   if (loading) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-        <div style={{ height: '64px', borderBottom: '1px solid var(--border-subtle)', background: 'var(--bg-card)' }} />
-        <main className="container" style={{ flex: 1, padding: '1.5rem 1rem' }}>
-          <div style={{ height: '140px', borderRadius: 'var(--radius-md)', background: 'var(--bg-card)', marginBottom: '1.5rem', opacity: 0.6 }} />
+      <div suppressHydrationWarning style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+        <div className="skeleton-nav" suppressHydrationWarning />
+        <main className="container" suppressHydrationWarning style={{ flex: 1, padding: '1.5rem 1rem' }}>
+          <div className="skeleton-banner-lg" suppressHydrationWarning />
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
-            <div style={{ height: '260px', borderRadius: 'var(--radius-md)', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', opacity: 0.5 }} />
-            <div style={{ height: '260px', borderRadius: 'var(--radius-md)', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', opacity: 0.5 }} />
+            <div className="skeleton-card-lg" suppressHydrationWarning />
+            <div className="skeleton-card-lg" suppressHydrationWarning />
           </div>
         </main>
       </div>

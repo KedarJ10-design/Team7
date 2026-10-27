@@ -84,6 +84,7 @@ export function ProgressModal({
 
   return (
     <div
+      className="modal-backdrop-animate"
       style={{
         position: 'fixed',
         top: 0,
@@ -101,7 +102,7 @@ export function ProgressModal({
       onClick={onClose}
     >
       <div
-        className="glass-panel animate-fade-in"
+        className="glass-panel modal-dialog-animate"
         style={{
           width: '100%',
           maxWidth: '500px',

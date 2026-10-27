@@ -149,14 +149,30 @@ export function ProgressBar({
                   }}
                   title={`${segStart}% - ${segEnd}%`}
                 >
-                  <div
+                    <div
                     style={{
                       width: `${fillRatio * 100}%`,
                       height: '100%',
                       background: gradient,
-                      transition: 'width 0.4s ease',
+                      transition: 'width 0.6s cubic-bezier(0.16, 1, 0.3, 1)',
+                      position: 'relative',
+                      overflow: 'hidden',
                     }}
-                  />
+                  >
+                    {fillRatio > 0 && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          background: 'linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent)',
+                          animation: 'progressShimmer 2.5s infinite',
+                        }}
+                      />
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -169,13 +185,33 @@ export function ProgressBar({
                 justifyContent: 'space-between',
                 fontSize: '0.65rem',
                 color: 'var(--text-muted)',
-                marginTop: '0.3rem',
+                marginTop: '0.35rem',
                 padding: '0 2px',
+                alignItems: 'center',
               }}
             >
               <span>0%</span>
               <span style={{ color: 'var(--status-warning)' }}>50%</span>
-              <span style={{ color: 'var(--status-safe)', fontWeight: 700 }}>75% Target</span>
+              <span
+                style={{
+                  color: clamped >= 75 ? 'var(--status-safe)' : 'var(--text-secondary)',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.25rem',
+                }}
+              >
+                <span
+                  className={clamped >= 75 ? 'safe-zone-pulse-dot' : ''}
+                  style={{
+                    width: '5px',
+                    height: '5px',
+                    borderRadius: '50%',
+                    background: clamped >= 75 ? 'var(--status-safe)' : 'rgba(255, 255, 255, 0.2)',
+                  }}
+                />
+                75% Target
+              </span>
               <span>100%</span>
             </div>
           )}
@@ -215,21 +251,38 @@ export function ProgressBar({
                 top: 0,
                 bottom: 0,
                 width: '2px',
-                background: 'rgba(34, 197, 94, 0.55)',
+                background: clamped >= 75 ? 'var(--status-safe)' : 'rgba(34, 197, 94, 0.55)',
+                boxShadow: clamped >= 75 ? '0 0 6px var(--status-safe)' : 'none',
                 zIndex: 2,
               }}
             />
 
-            {/* Fill ribbon (no knob, no circle) */}
+            {/* Fill ribbon */}
             <div
               style={{
                 width: `${clamped}%`,
                 height: '100%',
                 background: gradient,
                 borderRadius: '3px',
-                transition: 'width 0.5s cubic-bezier(0.16, 1, 0.3, 1)',
+                transition: 'width 0.75s cubic-bezier(0.16, 1, 0.3, 1)',
+                position: 'relative',
+                overflow: 'hidden',
               }}
-            />
+            >
+              {clamped > 0 && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    background: 'linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent)',
+                    animation: 'progressShimmer 2.5s infinite',
+                  }}
+                />
+              )}
+            </div>
           </div>
 
           {showMilestones && (
@@ -239,12 +292,32 @@ export function ProgressBar({
                 justifyContent: 'space-between',
                 fontSize: '0.65rem',
                 color: 'var(--text-muted)',
-                marginTop: '0.3rem',
+                marginTop: '0.35rem',
+                alignItems: 'center',
               }}
             >
               <span>0%</span>
               <span style={{ color: 'var(--status-warning)' }}>50%</span>
-              <span style={{ color: 'var(--status-safe)', fontWeight: 700 }}>75% Safe</span>
+              <span
+                style={{
+                  color: clamped >= 75 ? 'var(--status-safe)' : 'var(--text-secondary)',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.25rem',
+                }}
+              >
+                <span
+                  className={clamped >= 75 ? 'safe-zone-pulse-dot' : ''}
+                  style={{
+                    width: '5px',
+                    height: '5px',
+                    borderRadius: '50%',
+                    background: clamped >= 75 ? 'var(--status-safe)' : 'rgba(255, 255, 255, 0.2)',
+                  }}
+                />
+                75% Safe
+              </span>
               <span>100%</span>
             </div>
           )}

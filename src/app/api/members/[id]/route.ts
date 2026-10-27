@@ -3,6 +3,13 @@ import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/session';
 import { getCurrentIST, getCycleInfo } from '@/lib/constants';
 import { writeAuditLog } from '@/lib/audit';
+import {
+  calculateMonthlyPercent,
+  calculatePenalty,
+  DEFAULT_THRESHOLDS,
+  DEFAULT_PENALTY_POINTS,
+} from '@/lib/scoring';
+import { PenaltyThresholds, PenaltyPointValues } from '@/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,7 +70,24 @@ export async function GET(
     const yearlyGoal = member.goals.find((g) => g.type === 'YEARLY');
     const monthlyGoals = member.goals.filter((g) => g.type === 'MONTHLY' && g.month === cycleMonth);
 
-    const totalPenaltyPoints = member.penaltyLedger.reduce((acc, p) => acc + p.points, 0);
+    let thresholds: PenaltyThresholds = DEFAULT_THRESHOLDS;
+    let points: PenaltyPointValues = DEFAULT_PENALTY_POINTS;
+    if (settings?.thresholds) {
+      try { thresholds = JSON.parse(settings.thresholds); } catch {}
+    }
+    if (settings?.penaltyPoints) {
+      try { points = JSON.parse(settings.penaltyPoints); } catch {}
+    }
+
+    const goalProgresses = monthlyGoals.map((g) => g.currentProgress);
+    const monthlyPercent = calculateMonthlyPercent(goalProgresses);
+    const hasAnyProgress = monthlyGoals.some((g) => (g.progressUpdates && g.progressUpdates.length > 0) || g.currentProgress > 0);
+    const currentPenalty = calculatePenalty(monthlyPercent, hasAnyProgress, thresholds, points);
+
+    const pastPenaltyPoints = member.penaltyLedger
+      .filter((p) => p.month !== cycleMonth)
+      .reduce((acc, p) => acc + p.points, 0);
+    const totalPenaltyPoints = pastPenaltyPoints + currentPenalty;
 
     // REDACT sensitive PIN hash before sending member data to client
     const { pinHash, ...safeMember } = member;

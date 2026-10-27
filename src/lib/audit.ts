@@ -15,17 +15,23 @@ export interface AuditParams {
  * Every progress update, profile edit, goal creation/update, or admin override
  * must call this function.
  */
-export async function writeAuditLog({
-  actorId,
-  targetMemberId = null,
-  entity,
-  entityId,
-  action,
-  oldValue = null,
-  newValue = null,
-}: AuditParams) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function writeAuditLog(
+  {
+    actorId,
+    targetMemberId = null,
+    entity,
+    entityId,
+    action,
+    oldValue = null,
+    newValue = null,
+  }: AuditParams,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  tx?: any
+) {
+  const client = tx || prisma;
   try {
-    return await prisma.auditLog.create({
+    return await client.auditLog.create({
       data: {
         actorId,
         targetMemberId,
@@ -38,5 +44,6 @@ export async function writeAuditLog({
     });
   } catch (error) {
     console.error('Failed to write audit log:', error);
+    if (tx) throw error;
   }
 }

@@ -66,35 +66,40 @@ export async function POST(
 
     const oldValue = goal.currentProgress;
 
-    // 1. Update the goal's current progress
-    const updatedGoal = await prisma.goal.update({
-      where: { id },
-      data: {
-        currentProgress: clampedValue,
-        isDone: clampedValue === 100,
-      },
-    });
+    // Atomic Transaction: Mutate goal, append progress log, and write audit log atomically
+    const [updatedGoal, updateRecord] = await prisma.$transaction(async (tx) => {
+      const g = await tx.goal.update({
+        where: { id },
+        data: {
+          currentProgress: clampedValue,
+          isDone: clampedValue === 100,
+        },
+      });
 
-    // 2. Append to progress updates history
-    const updateRecord = await prisma.progressUpdate.create({
-      data: {
-        goalId: goal.id,
-        actorId,
-        oldValue,
-        newValue: clampedValue,
-        note: validatedNote,
-      },
-    });
+      const p = await tx.progressUpdate.create({
+        data: {
+          goalId: goal.id,
+          actorId,
+          oldValue,
+          newValue: clampedValue,
+          note: validatedNote || (actorId === goal.memberId ? 'Progress updated' : 'Admin progress update'),
+        },
+      });
 
-    // 3. Write immutable audit log
-    await writeAuditLog({
-      actorId,
-      targetMemberId: goal.memberId,
-      entity: 'goal',
-      entityId: goal.id,
-      action: 'update',
-      oldValue: { progress: oldValue },
-      newValue: { progress: clampedValue, note: validatedNote },
+      await writeAuditLog(
+        {
+          actorId,
+          targetMemberId: goal.memberId,
+          entity: 'goal',
+          entityId: goal.id,
+          action: 'update',
+          oldValue: { progress: oldValue },
+          newValue: { progress: clampedValue, note: validatedNote },
+        },
+        tx
+      );
+
+      return [g, p];
     });
 
     return NextResponse.json({

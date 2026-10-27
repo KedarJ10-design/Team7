@@ -74,131 +74,144 @@ export async function POST(request: Request) {
       },
     });
 
-    const snapshotsCreated = [];
-    const penaltyEventsCreated = [];
-    let allAtHundred = members.length > 0;
+    // Atomic Transaction: Execute snapshots, penalty ledgers, party triggers, and team rewards atomically
+    const { snapshotsCreated, penaltyEventsCreated, allAtHundred, reward } = await prisma.$transaction(async (tx) => {
+      const snapCreated = [];
+      const penEventsCreated = [];
+      let allHundred = members.length > 0;
 
-    for (const member of members) {
-      const progresses = member.goals.map((g) => g.currentProgress);
-      const monthlyPercent = calculateMonthlyPercent(progresses);
-      const hasAnyProgress = member.goals.some((g) => g.progressUpdates.length > 0 || g.currentProgress > 0);
-      const penalty = calculatePenalty(monthlyPercent, hasAnyProgress, thresholds, points);
-      const score = calculateScore(monthlyPercent, penalty);
+      for (const member of members) {
+        const progresses = member.goals.map((g) => g.currentProgress);
+        const monthlyPercent = calculateMonthlyPercent(progresses);
+        const hasAnyProgress = member.goals.some((g) => g.progressUpdates.length > 0 || g.currentProgress > 0);
+        const penalty = calculatePenalty(monthlyPercent, hasAnyProgress, thresholds, points);
+        const score = calculateScore(monthlyPercent, penalty);
 
-      if (monthlyPercent < 100) {
-        allAtHundred = false;
+        if (monthlyPercent < 100) {
+          allHundred = false;
+        }
+
+        // 1. Write immutable snapshot
+        const snapshot = await tx.monthlySnapshot.upsert({
+          where: {
+            memberId_yearId_month: {
+              memberId: member.id,
+              yearId: activeYear.id,
+              month: targetMonth,
+            },
+          },
+          update: {
+            percent: monthlyPercent,
+            penalty,
+            score,
+            closedAt: new Date(),
+          },
+          create: {
+            memberId: member.id,
+            yearId: activeYear.id,
+            month: targetMonth,
+            percent: monthlyPercent,
+            penalty,
+            score,
+            closedAt: new Date(),
+          },
+        });
+        snapCreated.push(snapshot);
+
+        // 2. Add penalty to ledger if > 0 (idempotent: clean up any existing entry for this month close)
+        await tx.penaltyLedgerEntry.deleteMany({
+          where: {
+            memberId: member.id,
+            yearId: activeYear.id,
+            month: targetMonth,
+          },
+        });
+
+        if (penalty > 0) {
+          await tx.penaltyLedgerEntry.create({
+            data: {
+              memberId: member.id,
+              points: penalty,
+              reason: `Month ${targetMonth} close: ${monthlyPercent}% avg → ${penalty} penalty points`,
+              month: targetMonth,
+              yearId: activeYear.id,
+            },
+          });
+        }
+
+        // 3. Check 100-point penalty trigger
+        const updatedLedger = await tx.penaltyLedgerEntry.findMany({
+          where: { memberId: member.id },
+        });
+        const totalPoints = updatedLedger.reduce((acc, p) => acc + p.points, 0);
+
+        if (totalPoints >= (settings?.penaltyThreshold || 100)) {
+          // Check if an unpaid party event already exists
+          const existingUnpaid = await tx.penaltyEvent.findFirst({
+            where: {
+              memberId: member.id,
+              paidAt: null,
+            },
+          });
+
+          if (!existingUnpaid) {
+            const newEvent = await tx.penaltyEvent.create({
+              data: {
+                memberId: member.id,
+                type: 'party',
+                note: `Reached ${totalPoints} penalty points! Party penalty triggered for the team.`,
+              },
+            });
+            penEventsCreated.push(newEvent);
+          }
+        }
       }
 
-      // 1. Write immutable snapshot
-      const snapshot = await prisma.monthlySnapshot.upsert({
+      // 4. Team reward evaluation: if all members are at 100%
+      const rew = await tx.teamReward.upsert({
         where: {
-          memberId_yearId_month: {
-            memberId: member.id,
+          yearId_month: {
             yearId: activeYear.id,
             month: targetMonth,
           },
         },
         update: {
-          percent: monthlyPercent,
-          penalty,
-          score,
-          closedAt: new Date(),
+          unlocked: allHundred,
+          note: allHundred ? 'All 7 members hit 100%! Team reward unlocked (bike ride / outing)!' : null,
         },
         create: {
-          memberId: member.id,
           yearId: activeYear.id,
           month: targetMonth,
-          percent: monthlyPercent,
-          penalty,
-          score,
-          closedAt: new Date(),
-        },
-      });
-      snapshotsCreated.push(snapshot);
-
-      // 2. Add penalty to ledger if > 0 (idempotent: clean up any existing entry for this month close)
-      await prisma.penaltyLedgerEntry.deleteMany({
-        where: {
-          memberId: member.id,
-          yearId: activeYear.id,
-          month: targetMonth,
+          unlocked: allHundred,
+          note: allHundred ? 'All 7 members hit 100%! Team reward unlocked (bike ride / outing)!' : null,
         },
       });
 
-      if (penalty > 0) {
-        await prisma.penaltyLedgerEntry.create({
-          data: {
-            memberId: member.id,
-            points: penalty,
-            reason: `Month ${targetMonth} close: ${monthlyPercent}% avg → ${penalty} penalty points`,
-            month: targetMonth,
-            yearId: activeYear.id,
-          },
-        });
-      }
-
-      // 3. Check 100-point penalty trigger
-      const updatedLedger = await prisma.penaltyLedgerEntry.findMany({
-        where: { memberId: member.id },
-      });
-      const totalPoints = updatedLedger.reduce((acc, p) => acc + p.points, 0);
-
-      if (totalPoints >= (settings?.penaltyThreshold || 100)) {
-        // Check if an unpaid party event already exists
-        const existingUnpaid = await prisma.penaltyEvent.findFirst({
-          where: {
-            memberId: member.id,
-            paidAt: null,
-          },
-        });
-
-        if (!existingUnpaid) {
-          const newEvent = await prisma.penaltyEvent.create({
-            data: {
-              memberId: member.id,
-              type: 'party',
-              note: `Reached ${totalPoints} penalty points! Party penalty triggered for the team.`,
+      if (session.memberId) {
+        await writeAuditLog(
+          {
+            actorId: session.memberId,
+            entity: 'month_close',
+            entityId: `month_${targetMonth}`,
+            action: 'create',
+            newValue: {
+              month: targetMonth,
+              snapshotsCount: snapCreated.length,
+              allAtHundred: allHundred,
+              penaltyEventsCount: penEventsCreated.length,
             },
-          });
-          penaltyEventsCreated.push(newEvent);
-        }
+          },
+          tx
+        );
       }
-    }
 
-    // 4. Team reward evaluation: if all members are at 100%
-    const reward = await prisma.teamReward.upsert({
-      where: {
-        yearId_month: {
-          yearId: activeYear.id,
-          month: targetMonth,
-        },
-      },
-      update: {
-        unlocked: allAtHundred,
-        note: allAtHundred ? 'All 7 members hit 100%! Team reward unlocked (bike ride / outing)!' : null,
-      },
-      create: {
-        yearId: activeYear.id,
-        month: targetMonth,
-        unlocked: allAtHundred,
-        note: allAtHundred ? 'All 7 members hit 100%! Team reward unlocked (bike ride / outing)!' : null,
-      },
+      return {
+        snapshotsCreated: snapCreated,
+        penaltyEventsCreated: penEventsCreated,
+        allAtHundred: allHundred,
+        reward: rew,
+      };
     });
-
-    if (session.memberId) {
-      await writeAuditLog({
-        actorId: session.memberId,
-        entity: 'month_close',
-        entityId: `month_${targetMonth}`,
-        action: 'create',
-        newValue: {
-          month: targetMonth,
-          snapshotsCount: snapshotsCreated.length,
-          allAtHundred,
-          penaltyEventsCount: penaltyEventsCreated.length,
-        },
-      });
-    }
 
     return NextResponse.json({
       success: true,

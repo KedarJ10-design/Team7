@@ -19,6 +19,7 @@ interface SocialRecapModalProps {
   members: RecapMember[];
   topScorer?: RecapMember | null;
   cycleLabel: string;
+  initialTab?: 'visual' | 'whatsapp';
 }
 
 export function SocialRecapModal({
@@ -27,10 +28,18 @@ export function SocialRecapModal({
   members,
   topScorer,
   cycleLabel,
+  initialTab = 'visual',
 }: SocialRecapModalProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [downloading, setDownloading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [activeTab, setActiveTab] = useState<'visual' | 'whatsapp'>(initialTab);
+
+  React.useEffect(() => {
+    if (isOpen) {
+      setActiveTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
 
   if (!isOpen) return null;
 
@@ -39,6 +48,48 @@ export function SocialRecapModal({
   const teamAverage = members.length > 0 ? Math.round(totalPercent / members.length) : 0;
   const allSafe = members.every((m) => m.monthlyPercent >= 75);
   const allComplete = members.every((m) => m.monthlyPercent >= 100);
+
+  const getBroadcastText = () => {
+    const leaderStr = topScorer
+      ? `👑 *Top Leader:* ${topScorer.name} (${topScorer.yearlyScore || 0} pts, ${topScorer.monthlyPercent}%)\n`
+      : '';
+    const standingsList = members
+      .slice(0, 7)
+      .map((m, i) => {
+        const badge = m.monthlyPercent >= 100 ? '✅' : m.monthlyPercent >= 75 ? '🛡️' : '⚠️';
+        return `${i + 1}. ${m.name}: ${m.monthlyPercent}% ${badge}${m.penaltyPoints ? ` (${m.penaltyPoints} pts penalty)` : ''}`;
+      })
+      .join('\n');
+
+    return (
+      `🍉 *TEAM 7 SYNDICATE PULSE — ${cycleLabel}*\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      `📊 *Team Collective Average:* ${teamAverage}%\n` +
+      `💰 *Party Penalty Fund:* ${totalPenalties} pts accumulated\n` +
+      leaderStr +
+      `\n*Standings:*\n` +
+      standingsList +
+      `\n\n🎯 *Cycle Rule:* 75% secures your Safe Zone (0 penalties). Keep crushing it!`
+    );
+  };
+
+  const handleCopyBroadcast = async () => {
+    playHapticSound('click');
+    try {
+      await navigator.clipboard.writeText(getBroadcastText());
+      setCopied(true);
+      playHapticSound('success');
+      setTimeout(() => setCopied(false), 3000);
+    } catch (err) {
+      console.error('Failed to copy text', err);
+    }
+  };
+
+  const handleOpenWhatsApp = () => {
+    playHapticSound('click');
+    const encoded = encodeURIComponent(getBroadcastText());
+    window.open(`https://api.whatsapp.com/send?text=${encoded}`, '_blank');
+  };
 
   const handleDownload = async () => {
     setDownloading(true);
@@ -258,123 +309,192 @@ export function SocialRecapModal({
           </button>
         </div>
 
-        {/* Visual Card Preview */}
-        <div
-          ref={cardRef}
-          style={{
-            background: 'linear-gradient(180deg, #101522 0%, #080b11 100%)',
-            border: '1px solid rgba(244, 63, 94, 0.3)',
-            borderRadius: 'var(--radius-md)',
-            padding: 'clamp(0.85rem, 3.5vw, 1.5rem)',
-            marginBottom: '1.25rem',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-              <WatermelonIcon size={20} />
-              <span style={{ fontWeight: 800, fontSize: '0.95rem' }}>Team 7</span>
-              <span style={{ fontSize: '0.7rem', color: 'var(--accent)', fontWeight: 700 }}>RECAP</span>
-            </div>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-              {cycleLabel}
-            </span>
-          </div>
-
-          {/* Top Leader Box */}
-          <div
-            style={{
-              background: 'rgba(245, 158, 11, 0.1)',
-              border: '1px solid rgba(245, 158, 11, 0.35)',
-              borderRadius: 'var(--radius-sm)',
-              padding: '0.85rem 1rem',
-              marginBottom: '1rem',
-            }}
+        {/* Modal View Switcher Tabs */}
+        <div style={{ display: 'flex', gap: '0.4rem', marginBottom: '1.25rem', background: 'var(--bg-secondary)', padding: '0.3rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)' }}>
+          <button
+            type="button"
+            onClick={() => setActiveTab('visual')}
+            className={`btn-quick ${activeTab === 'visual' ? 'btn-primary' : ''}`}
+            style={{ flex: 1, borderRadius: 'var(--radius-xs)', fontSize: '0.82rem', padding: '0.45rem 0.75rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
           >
-            <div style={{ fontSize: '0.7rem', color: '#fbbf24', fontWeight: 700, textTransform: 'uppercase' }}>
-              👑 Top Leader of the Cycle
-            </div>
-            <div style={{ fontSize: '1.3rem', fontWeight: 900, color: 'var(--text-primary)', marginTop: '0.15rem' }}>
-              {topScorer?.name || 'TBD'}
-            </div>
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.1rem' }}>
-              Score: <strong style={{ color: 'var(--text-primary)' }}>{topScorer?.yearlyScore || 0} pts</strong> • Completion: <strong style={{ color: '#fbbf24' }}>{topScorer?.monthlyPercent || 0}%</strong>
-            </div>
-          </div>
+            <span>🖼️ Visual Card (PNG)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('whatsapp')}
+            className={`btn-quick ${activeTab === 'whatsapp' ? 'btn-primary' : ''}`}
+            style={{ flex: 1, borderRadius: 'var(--radius-xs)', fontSize: '0.82rem', padding: '0.45rem 0.75rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
+          >
+            <span>💬 WhatsApp Pulse Text</span>
+          </button>
+        </div>
 
-          {/* Quick Metrics */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1.25rem' }}>
-            <div style={{ background: 'var(--bg-input)', padding: '0.65rem 0.85rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)' }}>
-              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
-                Team Average
+        {activeTab === 'visual' ? (
+          <>
+            {/* Visual Card Preview */}
+            <div
+              ref={cardRef}
+              style={{
+                background: 'var(--bg-card)',
+                border: '1px solid var(--border-card)',
+                borderRadius: 'var(--radius-md)',
+                padding: 'clamp(0.85rem, 3.5vw, 1.5rem)',
+                marginBottom: '1.25rem',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                  <WatermelonIcon size={20} />
+                  <span style={{ fontWeight: 800, fontSize: '0.95rem' }}>Team 7</span>
+                  <span style={{ fontSize: '0.7rem', color: 'var(--accent)', fontWeight: 700 }}>RECAP</span>
+                </div>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  {cycleLabel}
+                </span>
               </div>
-              <div style={{ fontSize: '1.15rem', fontWeight: 800, color: teamAverage >= 75 ? 'var(--status-safe)' : 'var(--accent)' }}>
-                {teamAverage}%
-              </div>
-            </div>
 
-            <div style={{ background: 'var(--bg-input)', padding: '0.65rem 0.85rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)' }}>
-              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
-                Party Penalty Fund
-              </div>
-              <div style={{ fontSize: '1.15rem', fontWeight: 800, color: totalPenalties > 0 ? 'var(--status-warning)' : 'var(--status-safe)' }}>
-                {totalPenalties} pts
-              </div>
-            </div>
-          </div>
-
-          {/* Standings List */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-            {members.slice(0, 7).map((m, idx) => (
+              {/* Top Leader Box */}
               <div
-                key={m.id}
                 style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  fontSize: '0.82rem',
-                  padding: '0.35rem 0.6rem',
-                  borderRadius: 'var(--radius-xs)',
-                  background: idx === 0 ? 'rgba(245, 158, 11, 0.08)' : 'transparent',
+                  background: 'rgba(245, 158, 11, 0.1)',
+                  border: '1px solid rgba(245, 158, 11, 0.35)',
+                  borderRadius: 'var(--radius-sm)',
+                  padding: '0.85rem 1rem',
+                  marginBottom: '1rem',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span style={{ fontWeight: 800, color: idx === 0 ? '#fbbf24' : 'var(--text-muted)', width: '20px' }}>
-                    #{idx + 1}
-                  </span>
-                  <span style={{ fontWeight: 700 }}>{m.name}</span>
+                <div style={{ fontSize: '0.7rem', color: '#fbbf24', fontWeight: 700, textTransform: 'uppercase' }}>
+                  👑 Top Leader of the Cycle
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                  <span style={{ fontWeight: 800, color: m.monthlyPercent >= 75 ? 'var(--status-safe)' : 'var(--status-warning)' }}>
-                    {m.monthlyPercent}%
-                  </span>
-                  <span style={{ fontSize: '0.72rem', color: (m.penaltyPoints || 0) > 0 ? 'var(--status-critical)' : 'var(--text-muted)' }}>
-                    {m.penaltyPoints || 0} pts
-                  </span>
+                <div style={{ fontSize: '1.3rem', fontWeight: 900, color: 'var(--text-primary)', marginTop: '0.15rem' }}>
+                  {topScorer?.name || 'TBD'}
+                </div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.1rem' }}>
+                  Score: <strong style={{ color: 'var(--text-primary)' }}>{topScorer?.yearlyScore || 0} pts</strong> • Completion: <strong style={{ color: '#fbbf24' }}>{topScorer?.monthlyPercent || 0}%</strong>
                 </div>
               </div>
-            ))}
+
+              {/* Quick Metrics */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1.25rem' }}>
+                <div style={{ background: 'var(--bg-input)', padding: '0.65rem 0.85rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
+                    Team Average
+                  </div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 800, color: teamAverage >= 75 ? 'var(--status-safe)' : 'var(--accent)' }}>
+                    {teamAverage}%
+                  </div>
+                </div>
+
+                <div style={{ background: 'var(--bg-input)', padding: '0.65rem 0.85rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
+                    Party Penalty Fund
+                  </div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 800, color: totalPenalties > 0 ? 'var(--status-warning)' : 'var(--status-safe)' }}>
+                    {totalPenalties} pts
+                  </div>
+                </div>
+              </div>
+
+              {/* Standings List */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                {members.slice(0, 7).map((m, idx) => (
+                  <div
+                    key={m.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      fontSize: '0.82rem',
+                      padding: '0.35rem 0.6rem',
+                      borderRadius: 'var(--radius-xs)',
+                      background: idx === 0 ? 'rgba(245, 158, 11, 0.08)' : 'transparent',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <span style={{ fontWeight: 800, color: idx === 0 ? '#fbbf24' : 'var(--text-muted)', width: '20px' }}>
+                        #{idx + 1}
+                      </span>
+                      <span style={{ fontWeight: 700 }}>{m.name}</span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                      <span style={{ fontWeight: 800, color: m.monthlyPercent >= 75 ? 'var(--status-safe)' : 'var(--status-warning)' }}>
+                        {m.monthlyPercent}%
+                      </span>
+                      <span style={{ fontSize: '0.72rem', color: (m.penaltyPoints || 0) > 0 ? 'var(--status-critical)' : 'var(--text-muted)' }}>
+                        {m.penaltyPoints || 0} pts
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Visual Card Actions */}
+            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <button
+                onClick={handleDownload}
+                disabled={downloading}
+                className="btn btn-primary"
+                style={{ flex: 1, padding: '0.7rem 1rem' }}
+              >
+                {downloading ? 'Rendering Image...' : '📥 Download Recap PNG'}
+              </button>
+
+              <button
+                onClick={handleShare}
+                className="btn btn-secondary"
+                style={{ flex: 1, padding: '0.7rem 1rem' }}
+              >
+                {copied ? '✅ Text Copied!' : '💬 Share to WhatsApp'}
+              </button>
+            </div>
+          </>
+        ) : (
+          /* WhatsApp Text Pulse Tab */
+          <div>
+            <div style={{ marginBottom: '0.75rem', fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              Formatted for direct pasting into your 7-person WhatsApp syndicate group chat:
+            </div>
+
+            <textarea
+              readOnly
+              value={getBroadcastText()}
+              style={{
+                width: '100%',
+                height: '240px',
+                background: 'var(--bg-input)',
+                border: '1px solid var(--border-card)',
+                borderRadius: 'var(--radius-sm)',
+                padding: '0.85rem',
+                color: 'var(--text-primary)',
+                fontFamily: 'var(--font-mono)',
+                fontSize: '0.82rem',
+                lineHeight: 1.55,
+                resize: 'none',
+                outline: 'none',
+                marginBottom: '1.25rem',
+              }}
+            />
+
+            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <button
+                onClick={handleCopyBroadcast}
+                className="btn btn-primary"
+                style={{ flex: 1, padding: '0.7rem 1rem' }}
+              >
+                {copied ? '✅ Copied to Clipboard!' : '📋 Copy WhatsApp Text'}
+              </button>
+
+              <button
+                onClick={handleOpenWhatsApp}
+                className="btn btn-secondary"
+                style={{ flex: 1, padding: '0.7rem 1rem' }}
+              >
+                💬 Open WhatsApp Web / App
+              </button>
+            </div>
           </div>
-        </div>
-
-        {/* Action Buttons */}
-        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-          <button
-            onClick={handleDownload}
-            disabled={downloading}
-            className="btn btn-primary"
-            style={{ flex: 1, padding: '0.7rem 1rem' }}
-          >
-            {downloading ? 'Rendering Image...' : '📥 Download Recap PNG'}
-          </button>
-
-          <button
-            onClick={handleShare}
-            className="btn btn-secondary"
-            style={{ flex: 1, padding: '0.7rem 1rem' }}
-          >
-            {copied ? '✅ Text Copied!' : '💬 Share to WhatsApp'}
-          </button>
-        </div>
+        )}
       </div>
     </div>
   );

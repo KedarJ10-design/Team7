@@ -68,13 +68,13 @@ export default function LeaderboardPage() {
 
   if (loading) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-        <div style={{ height: '64px', borderBottom: '1px solid var(--border-subtle)', background: 'var(--bg-card)' }} />
-        <main className="container" style={{ flex: 1, padding: '1.5rem 1rem' }}>
-          <div style={{ height: '70px', borderRadius: 'var(--radius-md)', background: 'var(--bg-card)', marginBottom: '1.5rem', opacity: 0.6 }} />
+      <div suppressHydrationWarning style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+        <div className="skeleton-nav" suppressHydrationWarning />
+        <main className="container" suppressHydrationWarning style={{ flex: 1, padding: '1.5rem 1rem' }}>
+          <div className="skeleton-banner" suppressHydrationWarning />
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
             {[1, 2, 3, 4, 5, 6, 7].map((i) => (
-              <div key={i} style={{ height: '80px', borderRadius: 'var(--radius-md)', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', opacity: 0.5 }} />
+              <div key={i} className="skeleton-row" suppressHydrationWarning />
             ))}
           </div>
         </main>
@@ -102,25 +102,48 @@ export default function LeaderboardPage() {
             </p>
           </div>
 
-          <button
-            onClick={() => setIsRecapOpen(true)}
-            className="btn btn-secondary"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              padding: '0.55rem 1rem',
-              fontWeight: 700,
-              fontSize: '0.85rem',
-              borderColor: 'rgba(245, 158, 11, 0.4)',
-              background: 'rgba(245, 158, 11, 0.08)',
-              color: '#fbbf24',
-            }}
-            title="Generate and export WhatsApp group chat recap graphic"
-          >
-            <CrownIcon size={16} />
-            Export WhatsApp Recap Card
-          </button>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            {session?.isAdmin && (
+              <a
+                href="/api/export/csv"
+                download
+                className="btn btn-secondary"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  padding: '0.55rem 1rem',
+                  fontWeight: 700,
+                  fontSize: '0.85rem',
+                  borderColor: 'rgba(16, 185, 129, 0.4)',
+                  color: 'var(--status-safe)',
+                  textDecoration: 'none',
+                }}
+                title="Admin-only 1-click Excel CSV export"
+              >
+                <span>📊 Export Excel</span>
+              </a>
+            )}
+            <button
+              onClick={() => setIsRecapOpen(true)}
+              className="btn btn-secondary"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                padding: '0.55rem 1rem',
+                fontWeight: 700,
+                fontSize: '0.85rem',
+                borderColor: 'rgba(245, 158, 11, 0.4)',
+                background: 'rgba(245, 158, 11, 0.08)',
+                color: '#fbbf24',
+              }}
+              title="Generate and export WhatsApp group chat recap graphic"
+            >
+              <CrownIcon size={16} />
+              Export WhatsApp Recap Card
+            </button>
+          </div>
         </div>
 
         {/* Crown Top Scorer Hero */}
@@ -151,7 +174,9 @@ export default function LeaderboardPage() {
                   flexShrink: 0,
                 }}
               >
-                <CrownIcon size={30} />
+                <span className="crown-glow-pulse">
+                  <CrownIcon size={30} />
+                </span>
               </div>
               <div>
                 <span className="badge badge-gold" style={{ marginBottom: '0.35rem' }}>

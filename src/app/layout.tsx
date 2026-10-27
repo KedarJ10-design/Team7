@@ -35,7 +35,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className={plusJakarta.variable} suppressHydrationWarning>
-      <body className={plusJakarta.className}>
+      <body className={plusJakarta.className} suppressHydrationWarning>
         <ThemeProvider>
           {children}
         </ThemeProvider>

@@ -236,6 +236,7 @@ export function CommandPalette({ isOpen, onClose, onOpenRecap }: CommandPaletteP
 
   return (
     <div
+      className="modal-backdrop-animate"
       style={{
         position: 'fixed',
         top: 0,
@@ -256,7 +257,7 @@ export function CommandPalette({ isOpen, onClose, onOpenRecap }: CommandPaletteP
       onClick={onClose}
     >
       <div
-        className="card animate-fade-in"
+        className="card modal-dialog-animate"
         style={{
           width: '100%',
           maxWidth: '560px',

@@ -27,6 +27,8 @@ export default function RegisterGoalsPage() {
   const [cutoffDay, setCutoffDay] = useState(15);
   const cycleInfo = getCycleInfo(cutoffDay);
   const [existingGoals, setExistingGoals] = useState<Goal[]>([]);
+  const [previousGoals, setPreviousGoals] = useState<Goal[]>([]);
+  const [cloning, setCloning] = useState(false);
 
   // Persistent Form Drafts (localStorage auto-sync)
   const [title, setTitle, clearTitleDraft, hasTitleRestored] = useFormDraft('goal_title', '');
@@ -78,13 +80,67 @@ export default function RegisterGoalsPage() {
 
   const loadMemberGoals = async (memberId: string, month: number = currentMonth) => {
     try {
-      const res = await fetch(`/api/goals?memberId=${memberId}&month=${month}`);
-      const data = await res.json();
-      if (data.goals) {
-        setExistingGoals(data.goals);
+      const prevMonth = month === 1 ? 12 : month - 1;
+      const [currentRes, prevRes] = await Promise.all([
+        fetch(`/api/goals?memberId=${memberId}&month=${month}`),
+        fetch(`/api/goals?memberId=${memberId}&month=${prevMonth}`),
+      ]);
+      const currentData = await currentRes.json();
+      const prevData = await prevRes.json();
+
+      if (currentData.goals) {
+        setExistingGoals(currentData.goals);
+      }
+      if (prevData.goals) {
+        setPreviousGoals(prevData.goals.filter((g: Goal) => g.type === 'MONTHLY'));
       }
     } catch (err) {
       console.error('Failed to load goals:', err);
+    }
+  };
+
+  const handlePreFillGoal = (prevGoal: Goal) => {
+    setTitle(prevGoal.title);
+    setTarget(prevGoal.target || '');
+    setGoalType('MONTHLY');
+    playHapticSound('step');
+    setSuccessMsg(`Pre-filled "${prevGoal.title}". Tweak details and click "Register Goal" to confirm!`);
+  };
+
+  const handleCloneAllGoals = async () => {
+    if (previousGoals.length === 0 || isLocked) return;
+    setCloning(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    playHapticSound('click');
+
+    try {
+      const res = await fetch('/api/goals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          memberId: selectedMemberId,
+          type: 'MONTHLY',
+          month: cycleInfo.cycleMonth,
+          goals: previousGoals.map((g) => ({
+            title: g.title,
+            target: g.target,
+          })),
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to clone previous goals');
+      }
+
+      playHapticSound('success');
+      setSuccessMsg(`🎉 Successfully cloned ${data.count || previousGoals.length} goals with 0% initial progress!`);
+      loadMemberGoals(selectedMemberId, cycleInfo.cycleMonth);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to clone goals');
+    } finally {
+      setCloning(false);
     }
   };
 
@@ -223,6 +279,82 @@ export default function RegisterGoalsPage() {
             )}
           </span>
         </div>
+
+        {/* 1-Click Goal Rollover Banner */}
+        {previousGoals.length > 0 && existingGoals.length === 0 && (
+          <div
+            className="card animate-fade-in"
+            style={{
+              marginBottom: '1.5rem',
+              background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.08) 0%, var(--bg-card) 100%)',
+              border: '1px solid rgba(245, 158, 11, 0.35)',
+              padding: '1.15rem',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.85rem', marginBottom: '0.85rem' }}>
+              <div>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontWeight: 800, fontSize: '0.95rem', color: '#fbbf24' }}>
+                  <span>⚡ Habit Continuity Rollover</span>
+                  <span style={{ fontSize: '0.7rem', background: 'rgba(245, 158, 11, 0.18)', padding: '0.15rem 0.45rem', borderRadius: '4px', fontWeight: 700 }}>
+                    {previousGoals.length} {previousGoals.length === 1 ? 'habit' : 'habits'} from last month
+                  </span>
+                </div>
+                <div style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', marginTop: '0.25rem' }}>
+                  Continuing your routine? Pre-fill individual goals or clone all habits with 1 tap (all progress starts clean at 0%).
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleCloneAllGoals}
+                disabled={isLocked || cloning}
+                className="btn btn-primary"
+                style={{
+                  fontSize: '0.82rem',
+                  padding: '0.5rem 0.95rem',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  background: 'var(--gradient-gold)',
+                  color: '#000000',
+                  fontWeight: 800,
+                  border: 'none',
+                }}
+              >
+                <span>{cloning ? 'Cloning...' : `⚡ Clone All ${previousGoals.length} Goals`}</span>
+              </button>
+            </div>
+
+            {/* Quick Pre-fill pills */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
+                Or pre-fill form:
+              </span>
+              {previousGoals.map((pg) => (
+                <button
+                  key={pg.id}
+                  type="button"
+                  onClick={() => handlePreFillGoal(pg)}
+                  disabled={isLocked}
+                  className="btn-quick"
+                  style={{
+                    fontSize: '0.75rem',
+                    padding: '0.3rem 0.65rem',
+                    borderRadius: 'var(--radius-xs)',
+                    borderColor: 'rgba(245, 158, 11, 0.3)',
+                    color: 'var(--text-primary)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                  }}
+                  title="Click to load into the form below"
+                >
+                  <span>📋 {pg.title}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Goal Form Card */}
         <div className="card" style={{ marginBottom: '2rem' }}>

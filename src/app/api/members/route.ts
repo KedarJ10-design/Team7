@@ -74,8 +74,11 @@ export async function GET() {
       const penalty = calculatePenalty(monthlyPercent, hasAnyProgress, thresholds, points);
       const currentMonthScore = calculateScore(monthlyPercent, penalty);
 
-      // Total running penalties from ledger
-      const penaltyPoints = m.penaltyLedger.reduce((acc, p) => acc + p.points, 0);
+      // Total running penalties = finalized past months from ledger + active cycle current penalty
+      const pastPenalties = m.penaltyLedger
+        .filter((p) => p.month !== cycleMonth)
+        .reduce((acc, p) => acc + p.points, 0);
+      const penaltyPoints = pastPenalties + penalty;
 
       // Yearly score = sum of past snapshots (excluding active cycle) + current active month score
       const snapshotScoreTotal = m.snapshots

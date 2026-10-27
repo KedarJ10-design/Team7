@@ -133,9 +133,9 @@ export function EditIcon({ size = 20, color = 'currentColor', style }: IconProps
 
 export function LockIcon({ size = 20, color = 'currentColor', style }: IconProps) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={style}>
-      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" fill={color} fillOpacity="0.15" />
-      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+    <svg suppressHydrationWarning width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={style}>
+      <rect suppressHydrationWarning x="3" y="11" width="18" height="11" rx="2" ry="2" fill={color} fillOpacity="0.15" />
+      <path suppressHydrationWarning d="M7 11V7a5 5 0 0 1 10 0v4" />
     </svg>
   );
 }
@@ -184,12 +184,12 @@ export function ScaleIcon({ size = 20, color = 'currentColor', style }: IconProp
 
 export function WatermelonIcon({ size = 20, style }: { size?: number; style?: React.CSSProperties }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" style={style}>
-      <path d="M2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12H2Z" fill="#f43f5e" stroke="#10b981" strokeWidth="2" strokeLinejoin="round" />
-      <path d="M4 13C4.5 17 8 20 12 20C16 20 19.5 17 20 13H4Z" fill="#fb7185" />
-      <circle cx="8" cy="15" r="1" fill="#0f172a" />
-      <circle cx="12" cy="17" r="1" fill="#0f172a" />
-      <circle cx="16" cy="15" r="1" fill="#0f172a" />
+    <svg suppressHydrationWarning width={size} height={size} viewBox="0 0 24 24" fill="none" style={style}>
+      <path suppressHydrationWarning d="M2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12H2Z" fill="#f43f5e" stroke="#10b981" strokeWidth="2" strokeLinejoin="round" />
+      <path suppressHydrationWarning d="M4 13C4.5 17 8 20 12 20C16 20 19.5 17 20 13H4Z" fill="#fb7185" />
+      <circle suppressHydrationWarning cx="8" cy="15" r="1" fill="#0f172a" />
+      <circle suppressHydrationWarning cx="12" cy="17" r="1" fill="#0f172a" />
+      <circle suppressHydrationWarning cx="16" cy="15" r="1" fill="#0f172a" />
     </svg>
   );
 }

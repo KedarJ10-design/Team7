@@ -21,6 +21,7 @@ import { MemberDashboardData } from '@/types';
 import { MONTH_NAMES, getCycleInfo } from '@/lib/constants';
 import { CheerButton } from '@/components/CheerButton';
 import { fireConfetti } from '@/lib/confetti';
+import { playHapticSound } from '@/lib/sound';
 import { SocialRecapModal } from '@/components/SocialRecapModal';
 
 const TeamRadar = dynamic(
@@ -59,6 +60,94 @@ export default function DashboardPage() {
   const [activeTab, setActiveTab] = useState<'cards' | 'radar'>('cards');
   const [loading, setLoading] = useState(true);
   const [isRecapOpen, setIsRecapOpen] = useState(false);
+  const [recapInitialTab, setRecapInitialTab] = useState<'visual' | 'whatsapp'>('visual');
+  const [updatingGoalId, setUpdatingGoalId] = useState<string | null>(null);
+  const [floatBadge, setFloatBadge] = useState<{ goalId: string; text: string } | null>(null);
+
+  const openRecapModal = (tab: 'visual' | 'whatsapp' = 'visual') => {
+    setRecapInitialTab(tab);
+    setIsRecapOpen(true);
+  };
+
+  const handleQuickStep = async (goalId: string, newProgress: number) => {
+    if (updatingGoalId) return;
+    setUpdatingGoalId(goalId);
+
+    // Calculate delta for floating micro-badge
+    const currentMember = members.find((m) => m.id === session?.memberId);
+    const targetGoal = currentMember?.goals?.find((g) => g.id === goalId);
+    const prevProgress = targetGoal?.currentProgress || 0;
+    const delta = newProgress - prevProgress;
+
+    const badgeText = newProgress === 100 ? '🎉 100% Done!' : `+${delta}%`;
+    setFloatBadge({ goalId, text: badgeText });
+    setTimeout(() => {
+      setFloatBadge((prev) => (prev?.goalId === goalId ? null : prev));
+    }, 850);
+
+    if (newProgress === 100) {
+      playHapticSound('success');
+      fireConfetti({ theme: 'team', particleCount: 80 });
+    } else {
+      playHapticSound('step');
+    }
+
+    // Optimistic UI update
+    setMembers((prev) =>
+      prev.map((m) => {
+        if (m.id !== session?.memberId) return m;
+        const updatedGoals = (m.goals || []).map((g) =>
+          g.id === goalId ? { ...g, currentProgress: newProgress } : g
+        );
+        const progresses = updatedGoals.map((g) => g.currentProgress);
+        const monthlyPercent =
+          progresses.length > 0
+            ? Math.round(progresses.reduce((sum, p) => sum + p, 0) / progresses.length)
+            : newProgress;
+
+        const activePenalty =
+          monthlyPercent >= 75 ? 0 : monthlyPercent >= 50 ? 5 : (monthlyPercent > 0 || newProgress > 0) ? 10 : 25;
+
+        return {
+          ...m,
+          goals: updatedGoals,
+          monthlyPercent,
+          penaltyPoints: activePenalty,
+        };
+      })
+    );
+
+    try {
+      const res = await fetch(`/api/goals/${goalId}/progress`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          newValue: newProgress,
+          note: 'Quick micro-step update from dashboard',
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        console.error('Failed to update progress:', err.error);
+      }
+    } catch (err) {
+      console.error('Network error during quick step:', err);
+    } finally {
+      setUpdatingGoalId(null);
+      // Background sync to ensure server-verified numbers
+      fetch('/api/members')
+        .then((r) => r.json())
+        .then((data) => {
+          if (data.members) {
+            setMembers(data.members);
+            setTopScorer(data.topScorer);
+            setRewardProgress(data.rewardProgress);
+          }
+        })
+        .catch(() => {});
+    }
+  };
 
   useEffect(() => {
     async function init() {
@@ -94,13 +183,13 @@ export default function DashboardPage() {
 
   if (loading) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-        <div style={{ height: '64px', borderBottom: '1px solid var(--border-subtle)', background: 'var(--bg-card)' }} />
-        <main className="container" style={{ flex: 1, padding: '1.5rem 1rem' }}>
-          <div style={{ height: '80px', borderRadius: 'var(--radius-md)', background: 'var(--bg-card)', marginBottom: '1.5rem', opacity: 0.6 }} />
+      <div suppressHydrationWarning style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+        <div className="skeleton-nav" suppressHydrationWarning />
+        <main className="container" suppressHydrationWarning style={{ flex: 1, padding: '1.5rem 1rem' }}>
+          <div className="skeleton-banner" suppressHydrationWarning />
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1rem' }}>
             {[1, 2, 3, 4, 5, 6, 7].map((i) => (
-              <div key={i} style={{ height: '220px', borderRadius: 'var(--radius-md)', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)', opacity: 0.5 }} />
+              <div key={i} className="skeleton-card" suppressHydrationWarning />
             ))}
           </div>
         </main>
@@ -186,20 +275,52 @@ export default function DashboardPage() {
             <div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', background: 'rgba(245, 158, 11, 0.14)', padding: '0.35rem 0.75rem', borderRadius: 'var(--radius-full)', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
-                  <CrownIcon size={16} color="#f59e0b" />
+                  <span className="crown-glow-pulse">
+                    <CrownIcon size={16} color="#f59e0b" />
+                  </span>
                   <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#f59e0b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                     Leader of the Month
                   </span>
                 </div>
-                <button
-                  onClick={() => setIsRecapOpen(true)}
-                  className="btn-quick"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.75rem', borderColor: 'rgba(245, 158, 11, 0.3)' }}
-                  title="Generate 4:5 WhatsApp and Discord Social Recap Card"
-                >
-                  <TrophyIcon size={13} color="#f59e0b" />
-                  <span>WhatsApp Card</span>
-                </button>
+                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                  {session?.isAdmin && (
+                    <a
+                      href="/api/export/csv"
+                      download
+                      onClick={() => playHapticSound('click')}
+                      className="btn-quick"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.35rem',
+                        fontSize: '0.75rem',
+                        borderColor: 'rgba(16, 185, 129, 0.4)',
+                        color: 'var(--status-safe)',
+                        textDecoration: 'none',
+                      }}
+                      title="Admin-only 1-click Excel CSV export"
+                    >
+                      <span>📊 Export Excel</span>
+                    </a>
+                  )}
+                  <button
+                    onClick={() => openRecapModal('whatsapp')}
+                    className="btn-quick"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem', borderColor: 'rgba(37, 211, 102, 0.4)', color: '#25d366' }}
+                    title="Generate 1-Tap WhatsApp Syndicate Broadcast Text"
+                  >
+                    <span>💬 WhatsApp Pulse</span>
+                  </button>
+                  <button
+                    onClick={() => openRecapModal('visual')}
+                    className="btn-quick"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem', borderColor: 'rgba(245, 158, 11, 0.3)' }}
+                    title="Generate 4:5 WhatsApp and Discord Social Recap Card"
+                  >
+                    <TrophyIcon size={13} color="#f59e0b" />
+                    <span>Visual Card</span>
+                  </button>
+                </div>
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '1.1rem', marginBottom: '1.25rem' }}>
@@ -467,7 +588,100 @@ export default function DashboardPage() {
                       showMilestones={true}
                       showStatusChip={false}
                     />
+
+                    {/* Cycle Velocity Forecast Badge */}
+                    {(() => {
+                      const needed = Math.max(0, 75 - m.monthlyPercent);
+                      const daysRemaining = Math.max(1, cycleInfo.daysLeft);
+                      const dailyRate = (needed / daysRemaining).toFixed(1);
+                      const isSecured = m.monthlyPercent >= 75;
+                      const isUrgent = !isSecured && cycleInfo.daysLeft <= 5 && Number(dailyRate) >= 4;
+
+                      return (
+                        <div style={{ marginTop: '0.45rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                          <span className={`velocity-badge ${isSecured ? 'velocity-badge-safe' : isUrgent ? 'velocity-badge-critical' : 'velocity-badge-sprint'}`}>
+                            {isSecured ? (
+                              <>🛡️ Safe Zone secured (0 pts)</>
+                            ) : isUrgent ? (
+                              <>⚡ Sprint needed: +{dailyRate}%/day</>
+                            ) : (
+                              <>📈 Pace to Safe: +{dailyRate}%/day</>
+                            )}
+                          </span>
+                          <span className="num-tabular" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                            {cycleInfo.daysLeft}d left
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </div>
+
+                  {/* Quick Inline Progress Stepper for Logged-In Member */}
+                  {session?.memberId === m.id && m.goals && m.goals.length > 0 && (
+                    <div
+                      style={{
+                        background: 'var(--bg-secondary)',
+                        border: '1px solid var(--border-card)',
+                        borderRadius: 'var(--radius-sm)',
+                        padding: '0.65rem 0.8rem',
+                        position: 'relative',
+                      }}
+                    >
+                      {/* Floating Micro-Badge on Quick Step */}
+                      {floatBadge && floatBadge.goalId === m.goals[0].id && (
+                        <div
+                          className="float-badge"
+                          style={{
+                            top: '-12px',
+                            right: '12px',
+                          }}
+                        >
+                          {floatBadge.text}
+                        </div>
+                      )}
+
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem' }}>
+                        <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                          ⚡ Quick Progress Step
+                        </span>
+                        <span className="num-tabular" style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-secondary)' }}>
+                          {m.goals[0].currentProgress}%
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '0.35rem' }}>
+                        <button
+                          type="button"
+                          disabled={updatingGoalId === m.goals[0].id || m.goals[0].currentProgress >= 100}
+                          onClick={() => handleQuickStep(m.goals![0].id, Math.min(100, m.goals![0].currentProgress + 10))}
+                          className="btn-micro"
+                          style={{ flex: 1 }}
+                          title="Add 10% progress"
+                        >
+                          +10%
+                        </button>
+                        <button
+                          type="button"
+                          disabled={updatingGoalId === m.goals[0].id || m.goals[0].currentProgress >= 100}
+                          onClick={() => handleQuickStep(m.goals![0].id, Math.min(100, m.goals![0].currentProgress + 25))}
+                          className="btn-micro"
+                          style={{ flex: 1 }}
+                          title="Add 25% progress"
+                        >
+                          +25%
+                        </button>
+                        <button
+                          type="button"
+                          disabled={updatingGoalId === m.goals[0].id || m.goals[0].currentProgress >= 100}
+                          onClick={() => handleQuickStep(m.goals![0].id, 100)}
+                          className="btn-micro btn-micro-success"
+                          style={{ flex: 1.1 }}
+                          title="Mark 100% complete"
+                        >
+                          ✓ 100%
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Member Stats Box (Penalties & Yearly Score) */}
                   <div
@@ -630,6 +844,7 @@ export default function DashboardPage() {
           members={members}
           topScorer={topScorer}
           cycleLabel={cycleInfo.cycleLabel}
+          initialTab={recapInitialTab}
         />
       </main>
     </div>

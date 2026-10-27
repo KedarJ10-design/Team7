@@ -2,7 +2,9 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { WatermelonIcon } from '@/components/ui/Icons';
+import { WatermelonIcon, LockIcon } from '@/components/ui/Icons';
+import { BackgroundBeams } from '@/components/ui/background-beams';
+import { playHapticSound } from '@/lib/sound';
 
 export default function LoginPage() {
   const [password, setPassword] = useState('');
@@ -13,12 +15,14 @@ export default function LoginPage() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!password) {
+      playHapticSound('step');
       setError('Please enter the team password');
       return;
     }
 
     setLoading(true);
     setError('');
+    playHapticSound('click');
 
     try {
       const res = await fetch('/api/auth/login', {
@@ -32,6 +36,7 @@ export default function LoginPage() {
         throw new Error(data.error || 'Authentication failed');
       }
 
+      playHapticSound('success');
       router.push('/pick-profile');
     } catch (err: unknown) {
       if (err instanceof Error) {
@@ -46,62 +51,102 @@ export default function LoginPage() {
 
   return (
     <main
+      suppressHydrationWarning
       style={{
         minHeight: '100vh',
+        width: '100vw',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         padding: '1.5rem',
+        position: 'relative',
+        overflow: 'hidden',
+        backgroundColor: '#000000',
       }}
     >
+      {/* Aceternity Vector Energy Beams */}
+      <BackgroundBeams />
+
+      {/* Clean Obsidian Command Card without ambient lighting or glow */}
       <div
-        className="card animate-fade-in"
+        className="animate-fade-in"
+        suppressHydrationWarning
         style={{
           width: '100%',
-          maxWidth: '400px',
+          maxWidth: '420px',
           padding: '2.5rem 2rem',
           textAlign: 'center',
+          borderRadius: 'var(--radius-lg)',
+          position: 'relative',
+          zIndex: 10,
+          background: 'rgba(10, 14, 22, 0.9)',
+          border: '1px solid rgba(255, 255, 255, 0.08)',
+          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.95)',
+          backdropFilter: 'blur(16px)',
+          WebkitBackdropFilter: 'blur(16px)',
         }}
       >
+        {/* Animated Emblem */}
         <div
+          suppressHydrationWarning
           style={{
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            width: '56px',
-            height: '56px',
-            borderRadius: '16px',
-            background: 'var(--bg-accent-subtle)',
+            width: '60px',
+            height: '60px',
+            borderRadius: '18px',
+            background: 'var(--bg-secondary)',
+            border: '1px solid var(--border-subtle)',
             marginBottom: '1.25rem',
+            transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
           }}
         >
           <WatermelonIcon size={34} />
         </div>
 
+        <div suppressHydrationWarning style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.5rem' }}>
+          <span suppressHydrationWarning style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--status-safe)' }} />
+          <span suppressHydrationWarning style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+            Team 7 Syndicate
+          </span>
+        </div>
+
         <h1
+          suppressHydrationWarning
           style={{
-            fontSize: '1.75rem',
+            fontSize: '1.85rem',
             fontWeight: 800,
-            letterSpacing: '-0.02em',
+            letterSpacing: '-0.03em',
             color: 'var(--text-primary)',
-            marginBottom: '0.35rem',
+            marginBottom: '0.4rem',
+            lineHeight: 1.2,
           }}
         >
-          Team 7 Tracker
+          Goal & Habit Tracker
         </h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '2rem' }}>
-          Monthly goals & friendly accountability for our 7 friends
+        <p suppressHydrationWarning style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginBottom: '1.85rem', lineHeight: 1.45 }}>
+          Monthly goals, accountability rules & rewards for our 7 friends
         </p>
 
-        <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-          <div>
+        <form onSubmit={handleLogin} suppressHydrationWarning style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+          <div style={{ position: 'relative' }}>
             <input
               type="password"
               placeholder="Enter Team Password"
               className="input"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              style={{ textAlign: 'center', fontSize: '1.1rem', letterSpacing: '0.15em' }}
+              suppressHydrationWarning
+              style={{
+                textAlign: 'center',
+                fontSize: '1.1rem',
+                letterSpacing: '0.2em',
+                padding: '0.8rem 1rem',
+                borderRadius: 'var(--radius-sm)',
+                background: '#070a10',
+                border: '1px solid var(--border-subtle)',
+              }}
               autoFocus
             />
           </div>
@@ -111,9 +156,12 @@ export default function LoginPage() {
               style={{
                 color: 'var(--status-critical)',
                 fontSize: '0.85rem',
+                fontWeight: 600,
                 background: 'var(--status-critical-bg)',
-                padding: '0.6rem',
+                border: '1px solid var(--status-critical-border)',
+                padding: '0.65rem',
                 borderRadius: 'var(--radius-sm)',
+                animation: 'fadeInScale 0.2s ease-out',
               }}
             >
               {error}
@@ -124,17 +172,26 @@ export default function LoginPage() {
             type="submit"
             disabled={loading}
             className="btn btn-primary"
-            style={{ width: '100%', padding: '0.8rem', fontSize: '0.95rem' }}
+            suppressHydrationWarning
+            style={{
+              width: '100%',
+              padding: '0.8rem 1.2rem',
+              fontSize: '0.95rem',
+              fontWeight: 700,
+              borderRadius: 'var(--radius-sm)',
+            }}
           >
-            {loading ? 'Opening...' : 'Enter Team 7 →'}
+            {loading ? 'Decrypting Access...' : 'Enter Team 7 →'}
           </button>
         </form>
 
-        <div style={{ marginTop: '1.75rem', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-          Shared team access • Individual 4-digit PIN verification
+        <div suppressHydrationWarning style={{ marginTop: '2rem', paddingTop: '1.25rem', borderTop: '1px solid rgba(255, 255, 255, 0.07)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+          <LockIcon size={13} color="var(--text-muted)" />
+          <span>Shared team passphrase • Personal 4-digit PIN verification</span>
         </div>
       </div>
     </main>
   );
 }
+
 
