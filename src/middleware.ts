@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { unsealData } from 'iron-session';
+import { SessionData } from '@/types';
+import { SESSION_COOKIE_NAME, SESSION_TTL, getSessionPassword } from '@/lib/sessionConfig';
 
 // Protected application routes that require an active session
 const PROTECTED_PREFIXES = [
@@ -12,18 +15,34 @@ const PROTECTED_PREFIXES = [
   '/pick-profile',
 ];
 
-export function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  const isProtected = PROTECTED_PREFIXES.some((prefix) =>
-    pathname === prefix || pathname.startsWith(`${prefix}/`)
+  const isProtected = PROTECTED_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
   );
 
   if (isProtected) {
-    const sessionCookie = request.cookies.get('team_goal_tracker_session');
+    const sessionCookie = request.cookies.get(SESSION_COOKIE_NAME);
 
-    // If session cookie is missing entirely, redirect to root login screen
     if (!sessionCookie || !sessionCookie.value) {
+      const loginUrl = new URL('/', request.url);
+      loginUrl.searchParams.set('redirect', pathname);
+      return NextResponse.redirect(loginUrl);
+    }
+
+    try {
+      const session = await unsealData<SessionData>(sessionCookie.value, {
+        password: getSessionPassword(),
+        ttl: SESSION_TTL,
+      });
+
+      if (!session || !session.isLoggedIn) {
+        const loginUrl = new URL('/', request.url);
+        loginUrl.searchParams.set('redirect', pathname);
+        return NextResponse.redirect(loginUrl);
+      }
+    } catch {
       const loginUrl = new URL('/', request.url);
       loginUrl.searchParams.set('redirect', pathname);
       return NextResponse.redirect(loginUrl);

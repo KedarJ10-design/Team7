@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 
 export interface ProgressBarProps {
   progress: number; // 0 to 100
@@ -10,6 +11,9 @@ export interface ProgressBarProps {
   variant?: 'segmented' | 'meter';
   showMilestones?: boolean;
   showStatusChip?: boolean;
+  ariaLabel?: string;
+  safeThreshold?: number;
+  warningThreshold?: number;
 }
 
 export function ProgressBar({
@@ -20,34 +24,113 @@ export function ProgressBar({
   variant = 'segmented',
   showMilestones = false,
   showStatusChip = true,
+  ariaLabel,
+  safeThreshold = 75,
+  warningThreshold = 50,
 }: ProgressBarProps) {
+  const prefersReducedMotion = useReducedMotion();
   const clamped = Math.max(0, Math.min(100, Math.round(progress)));
 
+  const springTransition = prefersReducedMotion
+    ? { duration: 0 }
+    : { type: 'spring' as const, stiffness: 220, damping: 28 };
+
   const getGradient = (p: number) => {
-    if (p >= 75) return 'var(--gradient-safe)';
-    if (p >= 50) return 'var(--gradient-warning)';
+    if (p >= safeThreshold) return 'var(--gradient-safe)';
+    if (p >= warningThreshold) return 'var(--gradient-warning)';
     if (p > 0) return 'var(--gradient-danger)';
     return 'var(--gradient-critical)';
   };
 
   const getTextColor = (p: number) => {
-    if (p >= 75) return 'var(--status-safe)';
-    if (p >= 50) return 'var(--status-warning)';
+    if (p >= safeThreshold) return 'var(--status-safe)';
+    if (p >= warningThreshold) return 'var(--status-warning)';
     if (p > 0) return 'var(--status-danger)';
     return 'var(--status-critical)';
   };
 
+  const getChipStyles = (p: number) => {
+    if (p >= safeThreshold) {
+      return { background: 'var(--status-safe-bg)', border: '1px solid var(--status-safe-border)' };
+    }
+    if (p >= warningThreshold) {
+      return { background: 'var(--status-warning-bg)', border: '1px solid var(--status-warning-border)' };
+    }
+    if (p > 0) {
+      return { background: 'var(--status-danger-bg)', border: '1px solid var(--status-danger-border)' };
+    }
+    return { background: 'var(--status-critical-bg)', border: '1px solid var(--status-critical-border)' };
+  };
+
   const getStatusLabel = (p: number) => {
     if (p >= 100) return 'Complete';
-    if (p >= 75) return 'Safe';
-    if (p >= 50) return 'Warning';
+    if (p >= safeThreshold) return 'Safe';
+    if (p >= warningThreshold) return 'Warning';
     if (p > 0) return 'At Risk';
     return 'Not Started';
   };
 
   const gradient = getGradient(clamped);
   const textColor = getTextColor(clamped);
+  const chipStyles = getChipStyles(clamped);
   const statusLabel = getStatusLabel(clamped);
+  const computedAriaLabel =
+    ariaLabel || (labelPrefix ? `${labelPrefix}: ${clamped}%` : `Progress: ${clamped}%`);
+
+  const milestonesRow = showMilestones ? (
+    <div
+      className="num-tabular font-mono"
+      style={{
+        position: 'relative',
+        height: '1.15rem',
+        fontSize: '0.64rem',
+        color: 'var(--text-muted)',
+        marginTop: '0.38rem',
+        lineHeight: 1,
+      }}
+    >
+      <span style={{ position: 'absolute', left: 0, top: 0 }}>0%</span>
+      <span
+        style={{
+          position: 'absolute',
+          left: `${warningThreshold}%`,
+          top: 0,
+          transform: 'translateX(-50%)',
+          color: clamped >= warningThreshold && clamped < safeThreshold ? 'var(--status-warning)' : 'var(--text-muted)',
+          fontWeight: clamped >= warningThreshold && clamped < safeThreshold ? 700 : 500,
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {warningThreshold}%
+      </span>
+      <span
+        style={{
+          position: 'absolute',
+          left: `${safeThreshold}%`,
+          top: 0,
+          transform: 'translateX(-50%)',
+          color: clamped >= safeThreshold ? 'var(--status-safe)' : 'var(--text-secondary)',
+          fontWeight: 700,
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '0.25rem',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        <span
+          style={{
+            width: '5px',
+            height: '5px',
+            borderRadius: '50%',
+            background: clamped >= safeThreshold ? 'var(--status-safe)' : 'var(--track-safe-line)',
+            flexShrink: 0,
+          }}
+        />
+        {safeThreshold}% Safe
+      </span>
+      <span style={{ position: 'absolute', right: 0, top: 0 }}>100%</span>
+    </div>
+  ) : null;
 
   return (
     <div style={{ width: '100%', userSelect: 'none', pointerEvents: 'none' }}>
@@ -55,22 +138,24 @@ export function ProgressBar({
         <div
           style={{
             display: 'flex',
-            justifyContent: 'space-between',
+            justifyContent: labelPrefix ? 'space-between' : 'flex-end',
             alignItems: 'center',
-            marginBottom: '0.45rem',
-            fontSize: '0.82rem',
+            marginBottom: '0.4rem',
+            fontSize: '0.8rem',
           }}
         >
-          <span style={{ color: 'var(--text-secondary)', fontWeight: 600, letterSpacing: '0.02em' }}>
-            {labelPrefix}
-          </span>
+          {labelPrefix && (
+            <span style={{ color: 'var(--text-secondary)', fontWeight: 600, letterSpacing: '0.015em' }}>
+              {labelPrefix}
+            </span>
+          )}
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
             <span
-              className="num-tabular"
+              className="num-tabular font-mono"
               style={{
                 color: textColor,
-                fontWeight: 800,
-                fontSize: '0.92rem',
+                fontWeight: 700,
+                fontSize: '0.86rem',
                 letterSpacing: '-0.02em',
               }}
             >
@@ -79,26 +164,14 @@ export function ProgressBar({
             {showStatusChip && (
               <span
                 style={{
-                  fontSize: '0.65rem',
+                  fontSize: '0.62rem',
                   fontWeight: 700,
                   textTransform: 'uppercase',
-                  letterSpacing: '0.03em',
-                  padding: '0.12rem 0.45rem',
-                  borderRadius: '4px',
-                  background:
-                    clamped >= 75
-                      ? 'var(--status-safe-bg)'
-                      : clamped >= 50
-                      ? 'var(--status-warning-bg)'
-                      : 'var(--status-critical-bg)',
+                  letterSpacing: '0.04em',
+                  padding: '0.14rem 0.45rem',
+                  borderRadius: 'var(--radius-full)',
                   color: textColor,
-                  border: `1px solid ${
-                    clamped >= 75
-                      ? 'var(--status-safe-border)'
-                      : clamped >= 50
-                      ? 'var(--status-warning-border)'
-                      : 'var(--status-critical-border)'
-                  }`,
+                  ...chipStyles,
                 }}
               >
                 {statusLabel}
@@ -108,11 +181,16 @@ export function ProgressBar({
         </div>
       )}
 
-      {/* VARIANT 1: Segmented Meter (10 discrete blocks, distinct from an editable slider) */}
       {variant === 'segmented' ? (
         <div>
           <div
+            role="progressbar"
+            aria-valuenow={clamped}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label={computedAriaLabel}
             style={{
+              position: 'relative',
               display: 'flex',
               gap: '3px',
               width: '100%',
@@ -130,8 +208,12 @@ export function ProgressBar({
                 fillRatio = (clamped - segStart) / 10;
               }
 
-              // Highlight boundary segment 7-8 where 75% safe target is
-              const isTargetSegment = i === 7;
+              const tierTint =
+                segEnd > safeThreshold
+                  ? 'var(--track-zone-safe)'
+                  : segEnd > warningThreshold
+                  ? 'var(--track-zone-warn)'
+                  : 'var(--track-zone-risk)';
 
               return (
                 <div
@@ -139,188 +221,114 @@ export function ProgressBar({
                   style={{
                     flex: 1,
                     height: '100%',
-                    background: 'var(--bg-secondary)',
+                    background: `linear-gradient(${tierTint}, ${tierTint}), var(--track-bg)`,
                     borderRadius: '3px',
                     overflow: 'hidden',
-                    border: isTargetSegment
-                      ? '1px solid rgba(34, 197, 94, 0.45)'
-                      : '1px solid var(--border-subtle)',
+                    border: '1px solid var(--track-border)',
                     position: 'relative',
                   }}
-                  title={`${segStart}% - ${segEnd}%`}
                 >
-                    <div
+                  <motion.div
+                    initial={false}
+                    animate={{ width: `${fillRatio * 100}%` }}
+                    transition={springTransition}
                     style={{
-                      width: `${fillRatio * 100}%`,
                       height: '100%',
                       background: gradient,
-                      transition: 'width 0.6s cubic-bezier(0.16, 1, 0.3, 1)',
-                      position: 'relative',
-                      overflow: 'hidden',
                     }}
-                  >
-                    {fillRatio > 0 && (
-                      <div
-                        style={{
-                          position: 'absolute',
-                          top: 0,
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          background: 'linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent)',
-                          animation: 'progressShimmer 2.5s infinite',
-                        }}
-                      />
-                    )}
-                  </div>
+                  />
                 </div>
               );
             })}
+
+            {/* Crisp perpendicular Safe Zone threshold notch */}
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                left: `${safeThreshold}%`,
+                top: '-2px',
+                bottom: '-2px',
+                width: '2px',
+                transform: 'translateX(-50%)',
+                borderRadius: '1px',
+                background: clamped >= safeThreshold ? 'var(--status-safe)' : 'var(--track-safe-line)',
+                boxShadow: '0 0 0 1px var(--bg-card)',
+                zIndex: 4,
+              }}
+            />
           </div>
 
-          {showMilestones && (
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                fontSize: '0.65rem',
-                color: 'var(--text-muted)',
-                marginTop: '0.35rem',
-                padding: '0 2px',
-                alignItems: 'center',
-              }}
-            >
-              <span>0%</span>
-              <span style={{ color: 'var(--status-warning)' }}>50%</span>
-              <span
-                style={{
-                  color: clamped >= 75 ? 'var(--status-safe)' : 'var(--text-secondary)',
-                  fontWeight: 700,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.25rem',
-                }}
-              >
-                <span
-                  className={clamped >= 75 ? 'safe-zone-pulse-dot' : ''}
-                  style={{
-                    width: '5px',
-                    height: '5px',
-                    borderRadius: '50%',
-                    background: clamped >= 75 ? 'var(--status-safe)' : 'rgba(255, 255, 255, 0.2)',
-                  }}
-                />
-                75% Target
-              </span>
-              <span>100%</span>
-            </div>
-          )}
+          {milestonesRow}
         </div>
       ) : (
-        /* VARIANT 2: Sleek Continuous Benchmark Gauge (with milestone ticks, no knob) */
         <div>
-          <div
-            style={{
-              width: '100%',
-              height: `${height}px`,
-              backgroundColor: 'var(--bg-secondary)',
-              borderRadius: '4px',
-              overflow: 'hidden',
-              border: '1px solid var(--border-subtle)',
-              position: 'relative',
-              boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.3)',
-            }}
-          >
-            {/* 50% warning boundary marker */}
+          <div style={{ position: 'relative', width: '100%' }}>
             <div
+              role="progressbar"
+              aria-valuenow={clamped}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label={computedAriaLabel}
               style={{
-                position: 'absolute',
-                left: '50%',
-                top: 0,
-                bottom: 0,
-                width: '1px',
-                background: 'rgba(255, 255, 255, 0.18)',
-                zIndex: 2,
-              }}
-            />
-            {/* 75% safe target marker */}
-            <div
-              style={{
-                position: 'absolute',
-                left: '75%',
-                top: 0,
-                bottom: 0,
-                width: '2px',
-                background: clamped >= 75 ? 'var(--status-safe)' : 'rgba(34, 197, 94, 0.55)',
-                boxShadow: clamped >= 75 ? '0 0 6px var(--status-safe)' : 'none',
-                zIndex: 2,
-              }}
-            />
-
-            {/* Fill ribbon */}
-            <div
-              style={{
-                width: `${clamped}%`,
-                height: '100%',
-                background: gradient,
-                borderRadius: '3px',
-                transition: 'width 0.75s cubic-bezier(0.16, 1, 0.3, 1)',
-                position: 'relative',
+                width: '100%',
+                height: `${height}px`,
+                backgroundColor: 'var(--track-bg)',
+                backgroundImage: `linear-gradient(90deg, var(--track-zone-risk) 0% ${warningThreshold}%, var(--track-zone-warn) ${warningThreshold}% ${safeThreshold}%, var(--track-zone-safe) ${safeThreshold}% 100%)`,
+                borderRadius: '4px',
                 overflow: 'hidden',
+                border: '1px solid var(--track-border)',
+                position: 'relative',
               }}
             >
-              {clamped > 0 && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    background: 'linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent)',
-                    animation: 'progressShimmer 2.5s infinite',
-                  }}
-                />
-              )}
+              {/* Warning boundary tick */}
+              <div
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  left: `${warningThreshold}%`,
+                  top: 0,
+                  bottom: 0,
+                  width: '1px',
+                  background: 'var(--track-tick)',
+                  zIndex: 2,
+                }}
+              />
+
+              {/* Spring-animated fill ribbon */}
+              <motion.div
+                initial={false}
+                animate={{ width: `${clamped}%` }}
+                transition={springTransition}
+                style={{
+                  height: '100%',
+                  background: gradient,
+                  borderRadius: '3px',
+                  position: 'relative',
+                  zIndex: 1,
+                }}
+              />
             </div>
+
+            {/* Crisp perpendicular Safe Zone threshold notch */}
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                left: `${safeThreshold}%`,
+                top: '-2px',
+                bottom: '-2px',
+                width: '2px',
+                transform: 'translateX(-50%)',
+                borderRadius: '1px',
+                background: clamped >= safeThreshold ? 'var(--status-safe)' : 'var(--track-safe-line)',
+                boxShadow: '0 0 0 1px var(--bg-card)',
+                zIndex: 4,
+              }}
+            />
           </div>
 
-          {showMilestones && (
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                fontSize: '0.65rem',
-                color: 'var(--text-muted)',
-                marginTop: '0.35rem',
-                alignItems: 'center',
-              }}
-            >
-              <span>0%</span>
-              <span style={{ color: 'var(--status-warning)' }}>50%</span>
-              <span
-                style={{
-                  color: clamped >= 75 ? 'var(--status-safe)' : 'var(--text-secondary)',
-                  fontWeight: 700,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.25rem',
-                }}
-              >
-                <span
-                  className={clamped >= 75 ? 'safe-zone-pulse-dot' : ''}
-                  style={{
-                    width: '5px',
-                    height: '5px',
-                    borderRadius: '50%',
-                    background: clamped >= 75 ? 'var(--status-safe)' : 'rgba(255, 255, 255, 0.2)',
-                  }}
-                />
-                75% Safe
-              </span>
-              <span>100%</span>
-            </div>
-          )}
+          {milestonesRow}
         </div>
       )}
     </div>

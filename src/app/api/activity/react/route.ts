@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
 import { writeAuditLog } from '@/lib/audit';
+import { parseJsonObject } from '@/lib/http';
 import { checkRateLimit, recordFailedAttempt } from '@/lib/rateLimit';
 
 export async function POST(request: Request) {
@@ -11,53 +12,93 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
 
-    // Rate limit: max 30 reactions per minute per member
-    const reactLimit = checkRateLimit(`react:${session.memberId}`, 30, 60 * 1000);
+    // Rate limit: max 30 reactions per minute per member (1-minute lockout window)
+    const rateKey = `react:${session.memberId}`;
+    const reactLimit = checkRateLimit(rateKey, 30, 60 * 1000, 60 * 1000);
     if (!reactLimit.allowed) {
       return NextResponse.json({ error: 'Reaction rate limit exceeded. Please wait a moment.' }, { status: 429 });
     }
-    recordFailedAttempt(`react:${session.memberId}`, 30, 60 * 1000);
 
-    const body = await request.json();
-    const { logId, emoji } = body;
+    const parsed = await parseJsonObject(request);
+    if (!parsed.ok) return parsed.response;
+    const { logId, emoji } = parsed.data;
 
     const allowedEmojis = ['🔥', '👏', '🚀', '❤️'];
-    if (!logId || !emoji || !allowedEmojis.includes(emoji)) {
+    if (
+      typeof logId !== 'string' ||
+      logId.trim().length === 0 ||
+      typeof emoji !== 'string' ||
+      !allowedEmojis.includes(emoji)
+    ) {
       return NextResponse.json({ error: 'Valid logId and emoji required' }, { status: 400 });
     }
 
-    // Check if user already reacted with this emoji to this log
-    const existing = await prisma.auditLog.findFirst({
-      where: {
-        actorId: session.memberId,
-        entity: 'reaction',
-        entityId: logId,
-        action: 'react',
-        newValue: JSON.stringify({ emoji }),
-      },
+    recordFailedAttempt(rateKey, 30, 60 * 1000, 60 * 1000);
+
+    const cleanLogId = logId.trim();
+    const memberId = session.memberId;
+
+    const result = await prisma.$transaction(async (tx) => {
+      const actor = await tx.member.findUnique({
+        where: { id: memberId },
+        select: { id: true },
+      });
+      if (!actor) {
+        return { staleActor: true as const, notFound: false as const };
+      }
+
+      // Verify logId exists and is not a reaction row
+      const targetLog = await tx.auditLog.findUnique({
+        where: { id: cleanLogId },
+        select: { id: true, entity: true },
+      });
+      if (!targetLog || targetLog.entity === 'reaction') {
+        return { staleActor: false as const, notFound: true as const };
+      }
+
+      // Atomic toggle using deleteMany so concurrent toggles cannot throw P2025 or leave duplicates
+      const deleted = await tx.auditLog.deleteMany({
+        where: {
+          actorId: memberId,
+          entity: 'reaction',
+          entityId: cleanLogId,
+          action: 'react',
+          newValue: JSON.stringify({ emoji }),
+        },
+      });
+
+      if (deleted.count > 0) {
+        return { staleActor: false as const, notFound: false as const, toggled: 'removed' as const };
+      }
+
+      await writeAuditLog(
+        {
+          actorId: memberId,
+          entity: 'reaction',
+          entityId: cleanLogId,
+          action: 'react',
+          newValue: { emoji },
+        },
+        tx
+      );
+
+      return { staleActor: false as const, notFound: false as const, toggled: 'added' as const };
     });
 
-    if (existing) {
-      // Toggle off reaction if clicked again: delete from database
-      await prisma.auditLog.delete({ where: { id: existing.id } });
-      return NextResponse.json({
-        success: true,
-        toggled: 'removed',
-        emoji,
-      });
+    if (result.staleActor) {
+      return NextResponse.json(
+        { error: 'Session profile no longer exists. Please select your profile again.' },
+        { status: 401 }
+      );
     }
 
-    await writeAuditLog({
-      actorId: session.memberId,
-      entity: 'reaction',
-      entityId: logId,
-      action: 'react',
-      newValue: { emoji },
-    });
+    if (result.notFound) {
+      return NextResponse.json({ error: 'Target audit log not found' }, { status: 404 });
+    }
 
     return NextResponse.json({
       success: true,
-      toggled: 'added',
+      toggled: result.toggled,
       emoji,
     });
   } catch (error) {

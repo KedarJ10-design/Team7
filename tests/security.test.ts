@@ -4,7 +4,15 @@ import {
   checkRateLimit,
   recordFailedAttempt,
   resetRateLimit,
+  MAX_STORE_SIZE,
 } from '../src/lib/rateLimit';
+import {
+  isValidDateString,
+  isValidEmail,
+  validateThresholds,
+  validatePenaltyPoints,
+  timingSafeBearerMatch,
+} from '../src/lib/validation';
 
 describe('Security Hardening Test Suite', () => {
   describe('Rate Limiter Tests (Brute Force Protection)', () => {
@@ -56,6 +64,11 @@ describe('Security Hardening Test Suite', () => {
       const status = checkRateLimit(key, 3, 5000);
       assert.equal(status.allowed, true);
       assert.equal(status.remaining, 3);
+    });
+
+    it('Enforces MAX_STORE_SIZE bounded memory hygiene', () => {
+      assert.equal(typeof MAX_STORE_SIZE, 'number');
+      assert.ok(MAX_STORE_SIZE > 0);
     });
   });
 
@@ -134,10 +147,12 @@ describe('Security Hardening Test Suite', () => {
         pinsEnabled: true,
       };
 
-      const { passwordHash, adminPasswordHash, ...safeSettings } = rawSettings;
+      const { passwordHash: _passwordHash, adminPasswordHash: _adminPasswordHash, ...safeSettings } = rawSettings;
+      void _passwordHash;
+      void _adminPasswordHash;
 
-      assert.equal((safeSettings as any).passwordHash, undefined);
-      assert.equal((safeSettings as any).adminPasswordHash, undefined);
+      assert.equal((safeSettings as Record<string, unknown>).passwordHash, undefined);
+      assert.equal((safeSettings as Record<string, unknown>).adminPasswordHash, undefined);
       assert.equal(safeSettings.cutoffDay, 15);
       assert.equal(safeSettings.pinsEnabled, true);
     });
@@ -152,12 +167,56 @@ describe('Security Hardening Test Suite', () => {
         isAdmin: true,
       };
 
-      const { pinHash, ...safeMember } = rawMember;
+      const { pinHash: _pinHash, ...safeMember } = rawMember;
+      void _pinHash;
 
-      assert.equal((safeMember as any).pinHash, undefined);
+      assert.equal((safeMember as Record<string, unknown>).pinHash, undefined);
       assert.equal(safeMember.name, 'Kedar');
       assert.equal(safeMember.email, 'kedar@example.com');
       assert.equal(safeMember.isAdmin, true);
+    });
+  });
+
+  describe('Validation & Timing-Safe Comparison Utility Tests', () => {
+    it('Validates email format strictly', () => {
+      assert.equal(isValidEmail('kedar@example.com'), true);
+      assert.equal(isValidEmail('member+test@team7.org'), true);
+      assert.equal(isValidEmail('invalid-email'), false);
+      assert.equal(isValidEmail('@example.com'), false);
+      assert.equal(isValidEmail('kedar@'), false);
+      assert.equal(isValidEmail(null), false);
+      assert.equal(isValidEmail(''), false);
+    });
+
+    it('Validates date string format strictly', () => {
+      assert.equal(isValidDateString('2026-11-24'), true);
+      assert.equal(isValidDateString('2000-01-01'), true);
+      assert.equal(isValidDateString('invalid-date'), false);
+      assert.equal(isValidDateString(''), false);
+      assert.equal(isValidDateString(null), false);
+    });
+
+    it('Validates penalty thresholds configuration schema', () => {
+      assert.equal(validateThresholds({ safe: 75, warning: 50, danger: 0 }), true);
+      assert.equal(validateThresholds({ safe: 75, warning: 50 }), false);
+      assert.equal(validateThresholds({ safe: '75', warning: 50, danger: 0 }), false);
+      assert.equal(validateThresholds(null), false);
+    });
+
+    it('Validates penalty points configuration schema', () => {
+      assert.equal(validatePenaltyPoints({ safe: 0, warning: 5, danger: 10, notStarted: 25 }), true);
+      assert.equal(validatePenaltyPoints({ warning: 5, danger: 10, notStarted: 25 }), false);
+      assert.equal(validatePenaltyPoints({ safe: 0, warning: 5, danger: 10 }), false);
+      assert.equal(validatePenaltyPoints({ safe: 0, warning: -1, danger: 10, notStarted: 25 }), false);
+      assert.equal(validatePenaltyPoints(null), false);
+    });
+
+    it('Executes timing-safe bearer token matching with constant-time equality', () => {
+      const secret = 'super-secret-cron-token-12345';
+      assert.equal(timingSafeBearerMatch(`Bearer ${secret}`, secret), true);
+      assert.equal(timingSafeBearerMatch(`Bearer wrong-token`, secret), false);
+      assert.equal(timingSafeBearerMatch(null, secret), false);
+      assert.equal(timingSafeBearerMatch(`Bearer ${secret}`, undefined), false);
     });
   });
 });

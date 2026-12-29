@@ -35,9 +35,9 @@ export function TrophyGrid({ trophies }: TrophyGridProps) {
             fontWeight: 700,
             padding: '0.2rem 0.6rem',
             borderRadius: 'var(--radius-full)',
-            background: 'rgba(245, 158, 11, 0.12)',
-            color: '#f59e0b',
-            border: '1px solid rgba(245, 158, 11, 0.3)',
+            background: 'var(--bg-accent-subtle)',
+            color: 'var(--accent)',
+            border: '1px solid var(--border-card-hover)',
           }}
         >
           {unlockedCount} of {trophies.length} Unlocked
@@ -57,8 +57,8 @@ export function TrophyGrid({ trophies }: TrophyGridProps) {
             style={{
               padding: '1rem',
               borderRadius: 'var(--radius-sm)',
-              background: t.unlocked ? 'var(--bg-secondary)' : 'rgba(255, 255, 255, 0.02)',
-              border: t.unlocked ? '1px solid rgba(245, 158, 11, 0.25)' : '1px solid var(--border-subtle)',
+              background: t.unlocked ? 'var(--bg-secondary)' : 'var(--bg-card)',
+              border: t.unlocked ? '1px solid var(--border-card-hover)' : '1px solid var(--border-subtle)',
               opacity: t.unlocked ? 1 : 0.55,
               transition: 'all 0.2s ease',
               display: 'flex',
@@ -76,7 +76,7 @@ export function TrophyGrid({ trophies }: TrophyGridProps) {
                   right: 0,
                   width: '32px',
                   height: '32px',
-                  background: 'linear-gradient(135deg, transparent 50%, rgba(245, 158, 11, 0.2) 50%)',
+                  background: 'linear-gradient(135deg, transparent 50%, var(--bg-accent-subtle) 50%)',
                 }}
               />
             )}
@@ -91,7 +91,7 @@ export function TrophyGrid({ trophies }: TrophyGridProps) {
                   letterSpacing: '0.04em',
                   padding: '0.1rem 0.4rem',
                   borderRadius: '4px',
-                  background: t.unlocked ? 'var(--status-safe-bg)' : 'rgba(148, 163, 184, 0.1)',
+                  background: t.unlocked ? 'var(--status-safe-bg)' : 'var(--bg-secondary)',
                   color: t.unlocked ? 'var(--status-safe)' : 'var(--text-muted)',
                 }}
               >

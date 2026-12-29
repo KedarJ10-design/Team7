@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/session';
-import { getCycleInfo } from '@/lib/constants';
+import { getCycleLabelForMonth, getGraceWindowInfo } from '@/lib/constants';
+import { findYearByLabel, getOrCreateYearByLabel } from '@/lib/year';
+import { parseStrictMonthParam, parseStrictYearParam } from '@/lib/validation';
 import {
+  calculateRawMonthlyPercent,
   calculateMonthlyPercent,
   calculatePenalty,
   calculateScore,
@@ -10,52 +13,64 @@ import {
   DEFAULT_PENALTY_POINTS,
 } from '@/lib/scoring';
 import { PenaltyThresholds, PenaltyPointValues } from '@/types';
+import { escapeCsv } from '@/lib/csv';
 
 export const dynamic = 'force-dynamic';
-
-function escapeCsv(val: unknown): string {
-  if (val === null || val === undefined) return '""';
-  const str = String(val);
-  return `"${str.replace(/"/g, '""')}"`;
-}
 
 export async function GET(request: Request) {
   try {
     const session = await getSession();
-    if (!session.isLoggedIn) {
-      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
-    }
-
-    if (!session.isAdmin) {
+    if (!session.isLoggedIn || !session.isAdmin) {
       return NextResponse.json(
-        { error: 'Forbidden: Admin access required to export syndicate data' },
+        { error: 'Admin authorization required for full data export' },
         { status: 403 }
       );
     }
 
     const { searchParams } = new URL(request.url);
-    const requestedMonth = searchParams.get('month');
+    const monthCheck = parseStrictMonthParam(searchParams.get('month'));
+    if (!monthCheck.valid) {
+      return NextResponse.json(
+        { error: 'Month must be an integer between 1 and 12' },
+        { status: 400 }
+      );
+    }
 
-    const [settings, activeYear] = await Promise.all([
-      prisma.teamSettings.findUnique({ where: { id: 'singleton' } }),
-      prisma.year.findFirst({ where: { isActive: true } }),
-    ]);
-
+    const settings = await prisma.teamSettings.findUnique({ where: { id: 'singleton' } });
     const cutoffDay = settings?.cutoffDay || 15;
-    const cycleInfo = getCycleInfo(cutoffDay);
-    const targetMonth = requestedMonth ? parseInt(requestedMonth, 10) : cycleInfo.cycleMonth;
+    const graceDays = settings?.graceDays ?? 3;
+    const penaltyThreshold = settings?.penaltyThreshold ?? 100;
+    const graceInfo = getGraceWindowInfo(cutoffDay, graceDays);
+    const { cycleMonth, cycleYear, isRegistrationDay, settlementDay } = graceInfo.cycleInfo;
+
+    const targetMonth = monthCheck.month ?? cycleMonth;
+    const yearCheck = parseStrictYearParam(searchParams.get('year'));
+    if (!yearCheck.valid) {
+      return NextResponse.json({ error: 'Year must be a valid integer between 2020 and 2100' }, { status: 400 });
+    }
+    let targetYearNum = cycleYear;
+    if (yearCheck.year !== undefined) {
+      targetYearNum = yearCheck.year;
+    } else if (targetMonth > cycleMonth) {
+      targetYearNum = cycleYear - 1;
+    }
+
+    const activeYear = await getOrCreateYearByLabel(prisma, cycleYear);
+    const targetYearRecord =
+      targetYearNum === cycleYear
+        ? activeYear
+        : await findYearByLabel(prisma, targetYearNum);
+    const relevantYearIds = Array.from(
+      new Set([activeYear.id, ...(targetYearRecord ? [targetYearRecord.id] : [])])
+    );
 
     let thresholds: PenaltyThresholds = DEFAULT_THRESHOLDS;
     let points: PenaltyPointValues = DEFAULT_PENALTY_POINTS;
     if (settings?.thresholds) {
-      try {
-        thresholds = JSON.parse(settings.thresholds);
-      } catch {}
+      try { thresholds = JSON.parse(settings.thresholds); } catch {}
     }
     if (settings?.penaltyPoints) {
-      try {
-        points = JSON.parse(settings.penaltyPoints);
-      } catch {}
+      try { points = JSON.parse(settings.penaltyPoints); } catch {}
     }
 
     const members = await prisma.member.findMany({
@@ -63,9 +78,8 @@ export async function GET(request: Request) {
       include: {
         goals: {
           where: {
-            yearId: activeYear?.id,
+            yearId: { in: relevantYearIds },
             type: 'MONTHLY',
-            month: targetMonth,
             archivedAt: null,
           },
           include: {
@@ -76,35 +90,91 @@ export async function GET(request: Request) {
           },
         },
         snapshots: {
-          where: { yearId: activeYear?.id },
+          where: { yearId: { in: relevantYearIds } },
         },
         penaltyLedger: true,
       },
     });
 
     const memberSummaries = members.map((m) => {
-      const goalProgresses = m.goals.map((g) => g.currentProgress);
-      const monthlyPercent = calculateMonthlyPercent(goalProgresses);
-      const hasAnyProgress = m.goals.some(
+      // Active-cycle stats: honor formally locked active snapshot so settled/locked cycles never drift
+      const activeSnap = m.snapshots.find(
+        (s) => s.yearId === activeYear.id && s.month === cycleMonth
+      );
+      const isActiveLocked = Boolean(activeSnap?.isLocked);
+
+      const activeGoals = m.goals.filter(
+        (g) => g.yearId === activeYear.id && g.month === cycleMonth
+      );
+      const activeProgresses = activeGoals.map((g) => g.currentProgress);
+      const activeRawPercent = calculateRawMonthlyPercent(activeProgresses);
+      const activePercent = calculateMonthlyPercent(activeProgresses);
+      const activeHasAnyProgress = activeGoals.some(
         (g) => (g.progressUpdates && g.progressUpdates.length > 0) || g.currentProgress > 0
       );
-      const penalty = calculatePenalty(monthlyPercent, hasAnyProgress, thresholds, points);
-      const currentMonthScore = calculateScore(monthlyPercent, penalty);
+      const isPendingReg = isRegistrationDay && activeGoals.length === 0;
+      const liveActivePenalty = isPendingReg
+        ? 0
+        : calculatePenalty(activeRawPercent, activeHasAnyProgress, thresholds, points);
+      const liveActiveScore = isPendingReg ? 0 : calculateScore(activePercent, liveActivePenalty);
 
-      const pastPenalties = m.penaltyLedger
-        .filter((p) => p.month !== targetMonth)
-        .reduce((acc, p) => acc + p.points, 0);
-      const runningPenaltyPoints = pastPenalties + penalty;
+      const activePenalty = isActiveLocked ? 0 : liveActivePenalty;
+      const activeScore = isActiveLocked && activeSnap ? activeSnap.score : liveActiveScore;
+
+      const pastPenalties = isActiveLocked
+        ? m.penaltyLedger.reduce((acc, p) => acc + p.points, 0)
+        : m.penaltyLedger
+            .filter((p) => !(p.points > 0 && p.month === cycleMonth && p.yearId === activeYear.id))
+            .reduce((acc, p) => acc + p.points, 0);
+      const runningPenaltyPoints = Math.max(0, pastPenalties + activePenalty);
 
       const snapshotScoreTotal = m.snapshots
-        .filter((s) => s.month !== targetMonth)
+        .filter((s) => s.yearId === activeYear.id && s.month !== cycleMonth)
         .reduce((acc, s) => acc + s.score, 0);
-      const yearlyScore = Math.round(snapshotScoreTotal + currentMonthScore);
+      const yearlyScore = Math.round(snapshotScoreTotal + activeScore);
+
+      // Exported target-month breakdown (honor locked snapshot if closed)
+      const targetGoals = targetYearRecord
+        ? m.goals.filter(
+            (g) => g.yearId === targetYearRecord.id && g.month === targetMonth
+          )
+        : [];
+      const targetProgresses = targetGoals.map((g) => g.currentProgress);
+      const targetRawPercent = calculateRawMonthlyPercent(targetProgresses);
+      const targetLivePercent = calculateMonthlyPercent(targetProgresses);
+      const targetHasAnyProgress = targetGoals.some(
+        (g) => (g.progressUpdates && g.progressUpdates.length > 0) || g.currentProgress > 0
+      );
+      const targetSnap = targetYearRecord
+        ? m.snapshots.find(
+            (s) => s.yearId === targetYearRecord.id && s.month === targetMonth
+          )
+        : undefined;
+      const useLockedSnapshot = Boolean(targetSnap?.isLocked);
+
+      const targetPendingReg =
+        targetYearRecord !== null &&
+        targetYearRecord.id === activeYear.id &&
+        targetMonth === cycleMonth &&
+        isPendingReg;
+      const livePenalty = targetPendingReg
+        ? 0
+        : calculatePenalty(targetRawPercent, targetHasAnyProgress, thresholds, points);
+      const liveScore = targetPendingReg ? 0 : calculateScore(targetLivePercent, livePenalty);
+
+      const monthlyPercent =
+        useLockedSnapshot && targetSnap ? Math.round(targetSnap.percent) : targetLivePercent;
+      const penalty = useLockedSnapshot && targetSnap ? targetSnap.penalty : livePenalty;
+      const currentMonthScore =
+        useLockedSnapshot && targetSnap ? Math.round(targetSnap.score) : liveScore;
+      const evalPercent = useLockedSnapshot && targetSnap ? targetSnap.percent : targetRawPercent;
 
       return {
         member: m,
+        targetGoals,
         monthlyPercent,
-        hasAnyProgress,
+        evalPercent,
+        isPendingReg: !useLockedSnapshot && targetPendingReg,
         penalty,
         currentMonthScore,
         runningPenaltyPoints,
@@ -118,19 +188,25 @@ export async function GET(request: Request) {
       return a.runningPenaltyPoints - b.runningPenaltyPoints;
     });
 
+    const targetCycleLabel = getCycleLabelForMonth(targetMonth, targetYearNum, cutoffDay);
+
     // Build UTF-8 BOM CSV Output
     const rows: string[] = [];
-
-    // UTF-8 Byte Order Mark for Excel auto-recognition
     const BOM = '\uFEFF';
 
     // Metadata Header
     rows.push(`${escapeCsv('TEAM 7 SYNDICATE — OFFICIAL DATA & CYCLE EXPORT')}`);
-    rows.push(`${escapeCsv('Export Generated At')},${escapeCsv(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }) + ' IST')}`);
+    rows.push(
+      `${escapeCsv('Export Generated At')},${escapeCsv(
+        new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }) + ' IST'
+      )}`
+    );
     rows.push(`${escapeCsv('Generated By')},${escapeCsv((session.memberName || 'Admin') + ' (Admin)')}`);
-    rows.push(`${escapeCsv('Cycle Label')},${escapeCsv(cycleInfo.cycleLabel)}`);
+    rows.push(`${escapeCsv('Cycle Label')},${escapeCsv(`${targetCycleLabel} (${targetYearNum})`)}`);
     rows.push(`${escapeCsv('Cycle Month')},${escapeCsv('Month ' + targetMonth)}`);
-    rows.push(`${escapeCsv('Cutoff Configuration')},${escapeCsv(`Day ${cutoffDay} (Settlement on Day ${cycleInfo.settlementDay})`)}`);
+    rows.push(
+      `${escapeCsv('Cutoff Configuration')},${escapeCsv(`Day ${cutoffDay} (Settlement on Day ${settlementDay})`)}`
+    );
     rows.push('');
 
     // Table 1: Member Standings & Performance
@@ -141,7 +217,7 @@ export async function GET(request: Request) {
         escapeCsv('Member Name'),
         escapeCsv('Email'),
         escapeCsv('Monthly Progress %'),
-        escapeCsv('Active Goals'),
+        escapeCsv('Cycle Goals'),
         escapeCsv('Cycle Penalty Pts'),
         escapeCsv('Cycle Score'),
         escapeCsv('Cumulative Season Score'),
@@ -150,14 +226,15 @@ export async function GET(request: Request) {
     );
 
     sorted.forEach((item, index) => {
-      const statusText =
-        item.monthlyPercent >= 75
-          ? 'Safe Zone Secured (>=75%)'
-          : item.monthlyPercent >= 50
-          ? 'Needs Push (50-74%)'
-          : item.monthlyPercent > 0
-          ? 'At Risk (1-49%)'
-          : 'Not Started (0%)';
+      const statusText = item.isPendingReg
+        ? 'Registration Pending (0% — Safe)'
+        : item.evalPercent >= thresholds.safe
+        ? `Safe Zone Secured (>=${thresholds.safe}%)`
+        : item.evalPercent >= thresholds.warning
+        ? `Needs Push (${thresholds.warning}-${thresholds.safe - 1}%)`
+        : item.evalPercent > thresholds.danger
+        ? `At Risk (>${thresholds.danger}% to <${thresholds.warning}%)`
+        : 'Not Started (0%)';
 
       rows.push(
         [
@@ -165,7 +242,7 @@ export async function GET(request: Request) {
           escapeCsv(item.member.name),
           escapeCsv(item.member.email || 'N/A'),
           escapeCsv(`${item.monthlyPercent}%`),
-          escapeCsv(item.member.goals.length),
+          escapeCsv(item.targetGoals.length),
           escapeCsv(`${item.penalty} pts`),
           escapeCsv(`${item.currentMonthScore} pts`),
           escapeCsv(`${item.yearlyScore} pts`),
@@ -190,10 +267,10 @@ export async function GET(request: Request) {
     );
 
     let hasAnyGoals = false;
-    members.forEach((m) => {
-      if (m.goals.length > 0) {
+    memberSummaries.forEach((summary) => {
+      if (summary.targetGoals.length > 0) {
         hasAnyGoals = true;
-        m.goals.forEach((g) => {
+        summary.targetGoals.forEach((g) => {
           const goalStatus =
             g.currentProgress >= 100
               ? 'Complete'
@@ -203,7 +280,7 @@ export async function GET(request: Request) {
 
           rows.push(
             [
-              escapeCsv(m.name),
+              escapeCsv(summary.member.name),
               escapeCsv(g.title),
               escapeCsv(g.target || 'N/A'),
               escapeCsv(`${g.currentProgress}%`),
@@ -216,34 +293,33 @@ export async function GET(request: Request) {
     });
 
     if (!hasAnyGoals) {
-      rows.push(`${escapeCsv('No active monthly goals registered for this cycle.')}`);
+      rows.push(`${escapeCsv('No monthly goals registered for this cycle.')}`);
     }
 
     rows.push('');
 
-    // Table 3: 100-Point Party Fund Ledger & Debt
-    rows.push(`${escapeCsv('=== SECTION 3: 100-POINT PARTY FUND ACCOUNTABILITY ===')}`);
+    // Table 3: Party Fund Ledger & Debt
+    rows.push(`${escapeCsv(`=== SECTION 3: ${penaltyThreshold}-POINT PARTY FUND ACCOUNTABILITY ===`)}`);
     rows.push(
       [
         escapeCsv('Member Name'),
         escapeCsv('Total Accumulated Penalties'),
-        escapeCsv('Points to 100-Pt Party Milestone'),
+        escapeCsv(`Points to ${penaltyThreshold}-Pt Party Milestone`),
         escapeCsv('Party Threshold Status'),
       ].join(',')
     );
 
-    members.forEach((m) => {
-      const summary = memberSummaries.find((s) => s.member.id === m.id);
-      const totalPenalties = summary?.runningPenaltyPoints || 0;
-      const pointsRemaining = Math.max(0, 100 - totalPenalties);
+    memberSummaries.forEach((summary) => {
+      const totalPenalties = summary.runningPenaltyPoints;
+      const pointsRemaining = Math.max(0, penaltyThreshold - totalPenalties);
       const partyStatus =
-        totalPenalties >= 100
-          ? 'PARTY UNLOCKED (>= 100 pts accumulated)'
+        totalPenalties >= penaltyThreshold
+          ? `PARTY UNLOCKED (>= ${penaltyThreshold} pts accumulated)`
           : `${pointsRemaining} pts away from party`;
 
       rows.push(
         [
-          escapeCsv(m.name),
+          escapeCsv(summary.member.name),
           escapeCsv(`${totalPenalties} pts`),
           escapeCsv(`${pointsRemaining} pts`),
           escapeCsv(partyStatus),
@@ -252,7 +328,7 @@ export async function GET(request: Request) {
     });
 
     const csvContent = BOM + rows.join('\r\n');
-    const filename = `Team7_Cycle_Export_Month_${targetMonth}_${new Date().getFullYear()}.csv`;
+    const filename = `Team7_Cycle_Export_Month_${targetMonth}_${targetYearNum}.csv`;
 
     return new Response(csvContent, {
       status: 200,

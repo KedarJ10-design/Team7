@@ -16,18 +16,28 @@ export async function GET(request: Request) {
     const entity = searchParams.get('entity');
     const rawLimit = parseInt(searchParams.get('limit') || '50', 10);
     const limit = Math.min(100, Math.max(1, isNaN(rawLimit) ? 50 : rawLimit));
-    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
+    const rawPage = parseInt(searchParams.get('page') || '1', 10);
+    const page = Math.min(10000, Math.max(1, isNaN(rawPage) ? 1 : rawPage));
     const skip = (page - 1) * limit;
 
     const where: {
       OR?: Array<{ actorId: string } | { targetMemberId: string }>;
-      entity?: any;
+      entity?: string | { not: string };
     } = {};
+
+    const ALLOWED_ENTITIES = new Set([
+      'cheer',
+      'goal',
+      'member',
+      'month_close',
+      'settings',
+      'penalty_event',
+    ]);
 
     if (memberId) {
       where.OR = [{ actorId: memberId }, { targetMemberId: memberId }];
     }
-    if (entity) {
+    if (entity && ALLOWED_ENTITIES.has(entity)) {
       where.entity = entity;
     } else {
       where.entity = { not: 'reaction' };
@@ -52,21 +62,23 @@ export async function GET(request: Request) {
     ]);
 
     const logIds = logs.map((l) => l.id);
-    const reactions = logIds.length > 0
-      ? await prisma.auditLog.findMany({
-          where: {
-            entity: 'reaction',
-            entityId: { in: logIds },
-          },
-          select: {
-            entityId: true,
-            actorId: true,
-            newValue: true,
-          },
-        })
-      : [];
+    const reactions =
+      logIds.length > 0
+        ? await prisma.auditLog.findMany({
+            where: {
+              entity: 'reaction',
+              entityId: { in: logIds },
+            },
+            select: {
+              entityId: true,
+              actorId: true,
+              newValue: true,
+            },
+          })
+        : [];
 
     const reactionMap: Record<string, Record<string, number>> = {};
+    const userReactionMap: Record<string, Record<string, boolean>> = {};
     reactions.forEach((r) => {
       try {
         const parsed = JSON.parse(r.newValue || '{}');
@@ -74,6 +86,10 @@ export async function GET(request: Request) {
         if (emoji) {
           if (!reactionMap[r.entityId]) reactionMap[r.entityId] = {};
           reactionMap[r.entityId][emoji] = (reactionMap[r.entityId][emoji] || 0) + 1;
+          if (session.memberId && r.actorId === session.memberId) {
+            if (!userReactionMap[r.entityId]) userReactionMap[r.entityId] = {};
+            userReactionMap[r.entityId][emoji] = true;
+          }
         }
       } catch {}
     });
@@ -81,6 +97,7 @@ export async function GET(request: Request) {
     const logsWithReactions = logs.map((l) => ({
       ...l,
       reactions: reactionMap[l.id] || {},
+      userReactions: userReactionMap[l.id] || {},
     }));
 
     return NextResponse.json({

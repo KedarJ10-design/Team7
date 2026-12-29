@@ -2,9 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { getCycleInfo, canRegisterMonthlyGoals } from '../src/lib/constants';
 import {
-  calculateMonthlyPercent,
   calculatePenalty,
-  calculateScore,
   getStatusFromPercent,
   DEFAULT_THRESHOLDS,
   DEFAULT_PENALTY_POINTS,

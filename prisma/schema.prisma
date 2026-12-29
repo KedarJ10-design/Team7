@@ -37,6 +37,7 @@ model TeamSettings {
   passwordHash       String
   adminPasswordHash  String
   cutoffDay          Int     @default(15)
+  graceDays          Int     @default(3)
   thresholds         String  @default("{\"safe\":75,\"warning\":50,\"danger\":0}")
   penaltyPoints      String  @default("{\"safe\":0,\"warning\":5,\"danger\":10,\"notStarted\":25}")
   penaltyThreshold   Int     @default(100)
@@ -113,6 +114,7 @@ model MonthlySnapshot {
   percent  Float
   penalty  Int
   score    Float
+  isLocked Boolean  @default(true)
   closedAt DateTime @default(now())
 
   member Member @relation(fields: [memberId], references: [id])

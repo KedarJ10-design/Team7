@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { Navbar } from '@/components/Navbar';
-import { getDaysUntilCutoff, isBeforeCutoff, MONTH_NAMES, getCycleInfo } from '@/lib/constants';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { MONTH_NAMES, getCycleInfo } from '@/lib/constants';
 import { Goal, Member } from '@/types';
-import { TargetIcon, HourglassIcon, LockIcon, ScaleIcon, CheckCircleIcon, AlertTriangleIcon, CalendarIcon } from '@/components/ui/Icons';
+import { LockIcon, ScaleIcon, CheckCircleIcon, AlertTriangleIcon, CalendarIcon } from '@/components/ui/Icons';
 import { useFormDraft } from '@/hooks/useFormDraft';
 import { playHapticSound } from '@/lib/sound';
 
@@ -27,8 +27,12 @@ export default function RegisterGoalsPage() {
   const [cutoffDay, setCutoffDay] = useState(15);
   const cycleInfo = getCycleInfo(cutoffDay);
   const [existingGoals, setExistingGoals] = useState<Goal[]>([]);
+  const [yearlyGoal, setYearlyGoal] = useState<Goal | null>(null);
   const [previousGoals, setPreviousGoals] = useState<Goal[]>([]);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [cloning, setCloning] = useState(false);
+  const goalsAbortRef = useRef<AbortController | null>(null);
+  const goalsReqIdRef = useRef(0);
 
   // Persistent Form Drafts (localStorage auto-sync)
   const [title, setTitle, clearTitleDraft, hasTitleRestored] = useFormDraft('goal_title', '');
@@ -39,72 +43,138 @@ export default function RegisterGoalsPage() {
   const isDraftActive = (hasTitleRestored || hasTargetRestored) && (Boolean(title) || Boolean(target));
 
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retryCounter, setRetryCounter] = useState(0);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
   const [currentMonth, setCurrentMonth] = useState(cycleInfo.cycleMonth);
-  const [daysLeft, setDaysLeft] = useState(cycleInfo.daysLeft);
   const [isLocked, setIsLocked] = useState(false);
   const monthName = MONTH_NAMES[cycleInfo.cycleMonth - 1] || 'Current Month';
+  const displayYear = cycleInfo?.cycleYear ?? new Date().getFullYear();
 
-  const loadData = async () => {
-    try {
-      const [sessionRes, membersRes, settingsRes] = await Promise.all([
-        fetch('/api/auth/session'),
-        fetch('/api/members'),
-        fetch('/api/admin/settings'),
-      ]);
-
-      const sessionData = await sessionRes.json();
-      const membersData = await membersRes.json();
-      const settingsData = await settingsRes.json();
-
-      const cDay = settingsData.settings?.cutoffDay || 15;
-      setCutoffDay(cDay);
-      const dynamicInfo = getCycleInfo(cDay);
-      setCurrentMonth(dynamicInfo.cycleMonth);
-      setDaysLeft(dynamicInfo.daysLeft);
-      setIsLocked(!dynamicInfo.isRegistrationDay && !sessionData.isAdmin);
-
-      setSession(sessionData);
-      if (membersData.members) {
-        setMembers(membersData.members);
-        const defaultMemberId = sessionData.memberId || membersData.members[0]?.id;
-        setSelectedMemberId(defaultMemberId);
-        loadMemberGoals(defaultMemberId, dynamicInfo.cycleMonth);
-      }
-    } catch (err) {
-      console.error('Failed to load goal registration data:', err);
+  const loadMemberGoals = useCallback(async (memberId: string, month: number) => {
+    if (goalsAbortRef.current) {
+      goalsAbortRef.current.abort();
     }
-  };
+    const controller = new AbortController();
+    goalsAbortRef.current = controller;
+    const reqId = ++goalsReqIdRef.current;
 
-  const loadMemberGoals = async (memberId: string, month: number = currentMonth) => {
     try {
       const prevMonth = month === 1 ? 12 : month - 1;
-      const [currentRes, prevRes] = await Promise.all([
-        fetch(`/api/goals?memberId=${memberId}&month=${month}`),
-        fetch(`/api/goals?memberId=${memberId}&month=${prevMonth}`),
+      const [currentRes, prevRes, yearlyRes] = await Promise.all([
+        fetch(`/api/goals?memberId=${memberId}&month=${month}`, { signal: controller.signal }),
+        fetch(`/api/goals?memberId=${memberId}&month=${prevMonth}`, { signal: controller.signal }),
+        fetch(`/api/goals?memberId=${memberId}&type=YEARLY`, { signal: controller.signal }),
       ]);
-      const currentData = await currentRes.json();
-      const prevData = await prevRes.json();
+      if (reqId !== goalsReqIdRef.current) return;
 
-      if (currentData.goals) {
-        setExistingGoals(currentData.goals);
+      if (!currentRes.ok && !prevRes.ok && !yearlyRes.ok) {
+        setExistingGoals([]);
+        setPreviousGoals([]);
+        setYearlyGoal(null);
+        setErrorMsg('Failed to load goals for the selected member.');
+        return;
       }
-      if (prevData.goals) {
-        setPreviousGoals(prevData.goals.filter((g: Goal) => g.type === 'MONTHLY'));
-      }
+
+      const [currentData, prevData, yearlyData] = await Promise.all([
+        currentRes.ok ? currentRes.json() : Promise.resolve({}),
+        prevRes.ok ? prevRes.json() : Promise.resolve({}),
+        yearlyRes.ok ? yearlyRes.json() : Promise.resolve({}),
+      ]);
+      if (reqId !== goalsReqIdRef.current) return;
+
+      setExistingGoals(
+        Array.isArray(currentData.goals)
+          ? currentData.goals.filter((g: Goal) => g.type === 'MONTHLY')
+          : []
+      );
+      setPreviousGoals(
+        Array.isArray(prevData.goals)
+          ? prevData.goals.filter((g: Goal) => g.type === 'MONTHLY')
+          : []
+      );
+      setYearlyGoal(
+        Array.isArray(yearlyData.goals)
+          ? yearlyData.goals.find((g: Goal) => g.type === 'YEARLY') ?? null
+          : null
+      );
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
       console.error('Failed to load goals:', err);
+      if (reqId === goalsReqIdRef.current) {
+        setExistingGoals([]);
+        setPreviousGoals([]);
+        setYearlyGoal(null);
+        setErrorMsg('Network error while loading goals.');
+      }
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function init() {
+      try {
+        const [sessionRes, membersRes, settingsRes] = await Promise.all([
+          fetch('/api/auth/session', { signal: controller.signal }),
+          fetch('/api/members', { signal: controller.signal }),
+          fetch('/api/admin/settings', { signal: controller.signal }),
+        ]);
+
+        if (!membersRes.ok) {
+          setLoadError('Failed to load goal registration data. Please retry.');
+          return;
+        }
+
+        const [sessionData, membersData, settingsData] = await Promise.all([
+          sessionRes.ok ? sessionRes.json() : Promise.resolve({}),
+          membersRes.json(),
+          settingsRes.ok ? settingsRes.json() : Promise.resolve({}),
+        ]);
+        if (controller.signal.aborted) return;
+
+        setLoadError(null);
+        const cDay = settingsData.settings?.cutoffDay || 15;
+        setCutoffDay(cDay);
+        const dynamicInfo = getCycleInfo(cDay);
+        setCurrentMonth(dynamicInfo.cycleMonth);
+        setIsLocked(!dynamicInfo.isRegistrationDay && !sessionData.isAdmin);
+
+        setSession(sessionData);
+        if (membersData.members) {
+          setMembers(membersData.members);
+          const defaultMemberId = sessionData.memberId || membersData.members[0]?.id;
+          setSelectedMemberId(defaultMemberId);
+          if (defaultMemberId) {
+            await loadMemberGoals(defaultMemberId, dynamicInfo.cycleMonth);
+          }
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        console.error('Failed to load goal registration data:', err);
+        setLoadError('Network error while loading goal registration data.');
+      } finally {
+        if (!controller.signal.aborted) {
+          setInitialLoading(false);
+        }
+      }
+    }
+    init();
+    return () => {
+      controller.abort();
+      if (goalsAbortRef.current) {
+        goalsAbortRef.current.abort();
+      }
+    };
+  }, [loadMemberGoals, retryCounter]);
 
   const handlePreFillGoal = (prevGoal: Goal) => {
     setTitle(prevGoal.title);
     setTarget(prevGoal.target || '');
     setGoalType('MONTHLY');
     playHapticSound('step');
-    setSuccessMsg(`Pre-filled "${prevGoal.title}". Tweak details and click "Register Goal" to confirm!`);
+    setSuccessMsg(`Pre-filled "${prevGoal.title}". Tweak details and click "Register Goal" to confirm.`);
   };
 
   const handleCloneAllGoals = async () => {
@@ -135,7 +205,7 @@ export default function RegisterGoalsPage() {
       }
 
       playHapticSound('success');
-      setSuccessMsg(`🎉 Successfully cloned ${data.count || previousGoals.length} goals with 0% initial progress!`);
+      setSuccessMsg(`Cloned ${data.count || previousGoals.length} goals with 0% initial progress.`);
       loadMemberGoals(selectedMemberId, cycleInfo.cycleMonth);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to clone goals');
@@ -144,13 +214,9 @@ export default function RegisterGoalsPage() {
     }
   };
 
-  useEffect(() => {
-    loadData();
-  }, []);
-
   const handleMemberChange = (id: string) => {
     setSelectedMemberId(id);
-    loadMemberGoals(id);
+    loadMemberGoals(id, currentMonth);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -183,11 +249,16 @@ export default function RegisterGoalsPage() {
         throw new Error(data.error || 'Failed to create goal');
       }
 
-      setSuccessMsg('Goal registered successfully! Weight recalculated.');
+      setSuccessMsg(
+        goalType === 'YEARLY'
+          ? 'Yearly objective saved!'
+          : 'Goal registered successfully! Weight recalculated.'
+      );
       clearTitleDraft();
       clearTargetDraft();
+      setDeadline('');
       playHapticSound('success');
-      loadMemberGoals(selectedMemberId);
+      loadMemberGoals(selectedMemberId, currentMonth);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to register goal');
     } finally {
@@ -195,140 +266,266 @@ export default function RegisterGoalsPage() {
     }
   };
 
+  if (initialLoading) {
+    return (
+      <div
+        suppressHydrationWarning
+        style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', position: 'relative', zIndex: 1 }}
+      >
+        <main className="container" suppressHydrationWarning style={{ flex: 1, maxWidth: '820px', padding: '1.5rem 1rem' }}>
+          <div className="skeleton-banner" suppressHydrationWarning />
+          <div className="skeleton-card-lg" suppressHydrationWarning style={{ marginBottom: '1.5rem' }} />
+          <div className="skeleton-row" suppressHydrationWarning />
+        </main>
+      </div>
+    );
+  }
+
+  const canRegisterMonthly = !isLocked;
   const currentCount = existingGoals.length;
   const nextCount = currentCount + 1;
   const currentWeight = currentCount > 0 ? Math.round(100 / currentCount) : 0;
   const nextWeight = Math.round(100 / nextCount);
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <Navbar currentMember={session?.member} />
+    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', position: 'relative', zIndex: 1 }}>
 
-      <main className="container" style={{ flex: 1, maxWidth: '800px' }}>
-        <div style={{ margin: '1.5rem 0', display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-          <div style={{ width: '44px', height: '44px', borderRadius: '12px', background: 'var(--bg-accent-subtle)', color: 'var(--accent-light)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <TargetIcon size={24} />
-          </div>
-          <div>
-            <h1 style={{ fontSize: '1.85rem', fontWeight: 800, marginBottom: '0.2rem' }}>
-              Add Team Goals
-            </h1>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
-              Set your monthly and yearly targets with equal-weight scoring.
-            </p>
-          </div>
-        </div>
-
-        {/* 1-Day Registration Window Alert */}
-        <div
-          className="card"
-          style={{
-            marginBottom: '1.5rem',
-            borderLeft: `4px solid ${
-              cycleInfo.isRegistrationDay
-                ? 'var(--status-safe)'
-                : session?.isAdmin
-                ? 'var(--status-warning)'
-                : 'var(--status-critical)'
-            }`,
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '1rem',
-          }}
-        >
-          <div>
-            <div style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--text-primary)' }}>
-              {cycleInfo.isRegistrationDay
-                ? `Registration Window is OPEN Today (Day ${cutoffDay})!`
-                : `Goal Registration Window for ${cycleInfo.cycleLabel}`}
-            </div>
-            <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.2rem' }}>
-              {cycleInfo.isRegistrationDay
-                ? `Team members can register goals today for the new 30-day cycle (${cycleInfo.cycleLabel}).`
-                : `Goal registration is open only 1 day: Day ${cutoffDay} of each cycle. ${
-                    session?.isAdmin
-                      ? 'Admin override active — you can register goals anytime.'
-                      : `Progress updates remain open for 30 days until Day ${cycleInfo.settlementDay} settlement.`
-                  }`}
-            </div>
-          </div>
-          <span
-            className={`badge ${
-              cycleInfo.isRegistrationDay
-                ? 'badge-safe'
-                : session?.isAdmin
-                ? 'badge-warning'
-                : 'badge-critical'
-            }`}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
-          >
-            {cycleInfo.isRegistrationDay ? (
-              <>
-                <CalendarIcon size={14} /> Open Today (Day {cutoffDay})
-              </>
-            ) : session?.isAdmin ? (
-              <>
-                <LockIcon size={14} /> Admin Override
-              </>
-            ) : (
-              <>
-                <LockIcon size={14} /> Opens on Day {cutoffDay}
-              </>
-            )}
-          </span>
-        </div>
-
-        {/* 1-Click Goal Rollover Banner */}
-        {previousGoals.length > 0 && existingGoals.length === 0 && (
+      <main className="container" style={{ flex: 1, maxWidth: '820px' }}>
+        {/* Editorial Header */}
+        <header style={{ margin: '1.5rem 0 1.35rem' }}>
           <div
-            className="card animate-fade-in"
             style={{
-              marginBottom: '1.5rem',
-              background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.08) 0%, var(--bg-card) 100%)',
-              border: '1px solid rgba(245, 158, 11, 0.35)',
-              padding: '1.15rem',
+              fontFamily: 'var(--font-mono)',
+              fontSize: '0.72rem',
+              fontWeight: 600,
+              letterSpacing: '0.09em',
+              textTransform: 'uppercase',
+              color: 'var(--accent-green)',
+              marginBottom: '0.3rem',
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.85rem', marginBottom: '0.85rem' }}>
-              <div>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontWeight: 800, fontSize: '0.95rem', color: '#fbbf24' }}>
-                  <span>⚡ Habit Continuity Rollover</span>
-                  <span style={{ fontSize: '0.7rem', background: 'rgba(245, 158, 11, 0.18)', padding: '0.15rem 0.45rem', borderRadius: '4px', fontWeight: 700 }}>
-                    {previousGoals.length} {previousGoals.length === 1 ? 'habit' : 'habits'} from last month
+            Goal Registration · {cycleInfo.cycleLabel} · {displayYear}
+          </div>
+          <h1
+            className="font-display"
+            style={{
+              fontSize: 'clamp(1.85rem, 3.4vw, 2.5rem)',
+              fontWeight: 800,
+              lineHeight: 1.05,
+            }}
+          >
+            Add Team Goals
+          </h1>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', marginTop: '0.35rem' }}>
+            Commit to 1–4 monthly goals with equal-weight scoring, or refine your yearly objective anytime.
+          </p>
+        </header>
+
+        {/* Registration Window Notice */}
+        {loadError && (
+          <div
+            role="alert"
+            className="spatial-panel"
+            style={{
+              marginBottom: '1.25rem',
+              padding: '0.85rem 1.1rem',
+              background: 'var(--status-critical-bg)',
+              border: '1px solid var(--status-critical-border)',
+              color: 'var(--status-critical)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.75rem',
+              fontSize: '0.86rem',
+              fontWeight: 600,
+            }}
+          >
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setInitialLoading(true);
+                setRetryCounter((c) => c + 1);
+              }}
+              className="btn btn-secondary"
+              style={{ padding: '0.32rem 0.75rem', fontSize: '0.78rem' }}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        <section
+          className="spatial-panel"
+          style={{
+            marginBottom: '1.35rem',
+            padding: '1.35rem 1.5rem',
+            borderLeft: `3px solid ${cycleInfo.isRegistrationDay
+                ? 'var(--status-safe)'
+                : session?.isAdmin
+                  ? 'var(--status-warning)'
+                  : 'var(--status-critical)'
+              }`,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.9rem',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.85rem' }}>
+            <div style={{ flex: 1, minWidth: '220px' }}>
+              <div className="font-display" style={{ fontWeight: 700, fontSize: '1.08rem', color: 'var(--text-primary)' }}>
+                {cycleInfo.isRegistrationDay
+                  ? `Monthly Registration Window Open Today (Day ${cutoffDay})`
+                  : `Monthly Goal Registration Closed (${cycleInfo.cycleLabel})`}
+              </div>
+              <div style={{ color: 'var(--text-secondary)', fontSize: '0.86rem', marginTop: '0.3rem', lineHeight: 1.55 }}>
+                {cycleInfo.isRegistrationDay ? (
+                  `Team members can register 1–4 monthly goals today for the new 30-day cycle (${cycleInfo.cycleLabel}).`
+                ) : session?.isAdmin ? (
+                  `Monthly registration opens for members on Day ${cutoffDay} of each cycle. Admin override is active — you can register goals anytime.`
+                ) : (
+                  <>
+                    New monthly goals (1–4 recommended) can only be registered on <strong>Day {cutoffDay}</strong> of each cycle.
+                    Your <strong>Yearly Objective</strong> remains open anytime below, and progress updates remain open until Day {cycleInfo.settlementDay} settlement.
+                  </>
+                )}
+              </div>
+            </div>
+
+            <span
+              className={`badge ${cycleInfo.isRegistrationDay
+                  ? 'badge-safe'
+                  : session?.isAdmin
+                    ? 'badge-warning'
+                    : 'badge-critical'
+                }`}
+            >
+              {cycleInfo.isRegistrationDay ? (
+                <>
+                  <CalendarIcon size={13} /> Open Today (Day {cutoffDay})
+                </>
+              ) : session?.isAdmin ? (
+                <>
+                  <LockIcon size={13} /> Admin Override
+                </>
+              ) : (
+                <>
+                  <LockIcon size={13} /> Opens on Day {cutoffDay}
+                </>
+              )}
+            </span>
+          </div>
+
+          {!canRegisterMonthly && (
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '0.6rem',
+                paddingTop: '0.75rem',
+                borderTop: '1px solid var(--border-subtle)',
+              }}
+            >
+              {session?.memberId && (
+                <Link
+                  href={`/member/${session.memberId}`}
+                  className="btn btn-primary"
+                  style={{ padding: '0.48rem 0.95rem', fontSize: '0.84rem' }}
+                >
+                  Update Existing Goals →
+                </Link>
+              )}
+              {goalType === 'MONTHLY' && (
+                <button
+                  type="button"
+                  onClick={() => setGoalType('YEARLY')}
+                  className="btn btn-secondary"
+                  style={{ padding: '0.48rem 0.95rem', fontSize: '0.84rem' }}
+                >
+                  Set Yearly Objective Instead
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* 1-Click Habit Continuity Rollover */}
+        {previousGoals.length > 0 && existingGoals.length === 0 && (
+          <section
+            className="spatial-panel animate-fade-in"
+            style={{
+              marginBottom: '1.35rem',
+              padding: '1.35rem 1.5rem',
+              borderLeft: '3px solid var(--accent-green)',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                flexWrap: 'wrap',
+                gap: '0.9rem',
+                marginBottom: '0.95rem',
+              }}
+            >
+              <div style={{ flex: 1, minWidth: '220px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                  <h2 className="font-display" style={{ fontWeight: 800, fontSize: '1.08rem', color: 'var(--text-primary)' }}>
+                    Habit Continuity Rollover
+                  </h2>
+                  <span
+                    className="badge badge-green num-tabular"
+                    style={{ fontFamily: 'var(--font-mono)', fontSize: '0.68rem' }}
+                  >
+                    {previousGoals.length} {previousGoals.length === 1 ? 'habit' : 'habits'} from last cycle
                   </span>
                 </div>
-                <div style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', marginTop: '0.25rem' }}>
-                  Continuing your routine? Pre-fill individual goals or clone all habits with 1 tap (all progress starts clean at 0%).
-                </div>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.3rem', lineHeight: 1.5 }}>
+                  Continuing your routine? Pre-fill individual goals below or clone all habits in one click (all progress starts clean at 0%).
+                </p>
               </div>
 
               <button
                 type="button"
                 onClick={handleCloneAllGoals}
                 disabled={isLocked || cloning}
-                className="btn btn-primary"
+                className="btn"
                 style={{
-                  fontSize: '0.82rem',
-                  padding: '0.5rem 0.95rem',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  background: 'var(--gradient-gold)',
-                  color: '#000000',
-                  fontWeight: 800,
-                  border: 'none',
+                  fontSize: '0.84rem',
+                  padding: '0.52rem 1rem',
+                  background: 'var(--accent-green)',
+                  color: 'var(--accent-green-ink)',
+                  borderColor: 'var(--accent-green-border)',
+                  boxShadow: 'var(--shadow-sm)',
                 }}
               >
-                <span>{cloning ? 'Cloning...' : `⚡ Clone All ${previousGoals.length} Goals`}</span>
+                {cloning ? 'Cloning...' : `Clone All ${previousGoals.length} Goals`}
               </button>
             </div>
 
-            {/* Quick Pre-fill pills */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
-                Or pre-fill form:
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '0.45rem',
+                alignItems: 'center',
+                paddingTop: '0.85rem',
+                borderTop: '1px solid var(--border-subtle)',
+              }}
+            >
+              <span
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: '0.68rem',
+                  color: 'var(--accent-green)',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.06em',
+                  marginRight: '0.2rem',
+                }}
+              >
+                Or pre-fill:
               </span>
               {previousGoals.map((pg) => (
                 <button
@@ -338,42 +535,38 @@ export default function RegisterGoalsPage() {
                   disabled={isLocked}
                   className="btn-quick"
                   style={{
-                    fontSize: '0.75rem',
-                    padding: '0.3rem 0.65rem',
-                    borderRadius: 'var(--radius-xs)',
-                    borderColor: 'rgba(245, 158, 11, 0.3)',
-                    color: 'var(--text-primary)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.35rem',
+                    background: 'var(--accent-green-soft)',
+                    color: 'var(--accent-green)',
+                    borderColor: 'var(--accent-green-border)',
                   }}
                   title="Click to load into the form below"
                 >
-                  <span>📋 {pg.title}</span>
+                  {pg.title}
                 </button>
               ))}
             </div>
-          </div>
+          </section>
         )}
 
-        {/* Goal Form Card */}
-        <div className="card" style={{ marginBottom: '2rem' }}>
+        {/* Goal Registration Form */}
+        <section className="spatial-panel" style={{ marginBottom: '1.5rem', padding: '1.5rem 1.65rem' }}>
           {isDraftActive && (
             <div
               style={{
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
-                padding: '0.55rem 0.85rem',
+                gap: '0.75rem',
+                padding: '0.65rem 0.9rem',
                 marginBottom: '1.25rem',
                 borderRadius: 'var(--radius-sm)',
                 background: 'var(--bg-accent-subtle)',
-                border: '1px solid rgba(244, 63, 94, 0.25)',
+                border: '1px solid var(--border-card-hover)',
                 fontSize: '0.82rem',
               }}
             >
               <span style={{ color: 'var(--accent)', fontWeight: 600 }}>
-                💾 Draft auto-saved & restored from your previous session
+                Draft auto-saved &amp; restored from your previous session
               </span>
               <button
                 type="button"
@@ -382,7 +575,7 @@ export default function RegisterGoalsPage() {
                   clearTargetDraft();
                 }}
                 className="btn-quick"
-                style={{ padding: '0.2rem 0.55rem', fontSize: '0.75rem' }}
+                style={{ padding: '0.22rem 0.6rem', fontSize: '0.75rem' }}
               >
                 Clear Draft
               </button>
@@ -390,12 +583,13 @@ export default function RegisterGoalsPage() {
           )}
 
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-            {/* Member Selector (if admin or picking profile) */}
+            {/* Member Selector */}
             <div>
-              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.4rem' }}>
+              <label htmlFor="goal-member-select" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.4rem' }}>
                 Team Member
               </label>
               <select
+                id="goal-member-select"
                 className="input"
                 value={selectedMemberId}
                 onChange={(e) => handleMemberChange(e.target.value)}
@@ -411,60 +605,55 @@ export default function RegisterGoalsPage() {
 
             {/* Goal Type Selector */}
             <div>
-              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
+              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.45rem' }}>
                 Goal Scope
               </label>
               <div className="scope-selector-grid">
-                <div
-                  className={`scope-option-card ${goalType === 'MONTHLY' ? 'active' : ''}`}
-                  onClick={() => setGoalType('MONTHLY')}
-                >
+                <label className={`scope-option-card ${goalType === 'MONTHLY' ? 'active' : ''}`}>
                   <input
                     type="radio"
                     name="goalType"
                     checked={goalType === 'MONTHLY'}
                     onChange={() => setGoalType('MONTHLY')}
-                    style={{ accentColor: 'var(--accent)', width: '18px', height: '18px', cursor: 'pointer' }}
+                    style={{ accentColor: 'var(--accent)', width: '17px', height: '17px', cursor: 'pointer' }}
                   />
                   <div>
                     <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-primary)' }}>
                       Monthly Goal
                     </div>
                     <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                      {monthName} Cycle • Safe Zone ≥ 75%
+                      {monthName} Cycle · 1–4 goals · Safe Zone ≥ 75%
                     </div>
                   </div>
-                </div>
+                </label>
 
-                <div
-                  className={`scope-option-card ${goalType === 'YEARLY' ? 'active' : ''}`}
-                  onClick={() => setGoalType('YEARLY')}
-                >
+                <label className={`scope-option-card ${goalType === 'YEARLY' ? 'active' : ''}`}>
                   <input
                     type="radio"
                     name="goalType"
                     checked={goalType === 'YEARLY'}
                     onChange={() => setGoalType('YEARLY')}
-                    style={{ accentColor: 'var(--accent)', width: '18px', height: '18px', cursor: 'pointer' }}
+                    style={{ accentColor: 'var(--accent)', width: '17px', height: '17px', cursor: 'pointer' }}
                   />
                   <div>
                     <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-primary)' }}>
                       Yearly Objective
                     </div>
                     <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                      2026 Milestone • No Monthly Penalty
+                      {displayYear} Milestone · Open Anytime · No Monthly Penalty
                     </div>
                   </div>
-                </div>
+                </label>
               </div>
             </div>
 
             {/* Goal Title */}
             <div>
-              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.4rem' }}>
+              <label htmlFor="goal-title-input" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.4rem' }}>
                 Goal Title *
               </label>
               <input
+                id="goal-title-input"
                 type="text"
                 className="input"
                 placeholder="e.g. Complete cloud certification exam"
@@ -477,10 +666,11 @@ export default function RegisterGoalsPage() {
 
             {/* Target Description */}
             <div>
-              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.4rem' }}>
-                Target Details & Criteria
+              <label htmlFor="goal-target-input" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.4rem' }}>
+                Target Details &amp; Criteria
               </label>
               <textarea
+                id="goal-target-input"
                 className="input"
                 rows={2}
                 placeholder="Define measurable acceptance criteria..."
@@ -493,10 +683,11 @@ export default function RegisterGoalsPage() {
             {/* Deadline for Yearly Goals */}
             {goalType === 'YEARLY' && (
               <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.4rem' }}>
+                <label htmlFor="goal-deadline-input" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.4rem' }}>
                   Target Completion Date
                 </label>
                 <input
+                  id="goal-deadline-input"
                   type="date"
                   className="input"
                   value={deadline}
@@ -509,33 +700,85 @@ export default function RegisterGoalsPage() {
             {goalType === 'MONTHLY' && (
               <div
                 style={{
-                  background: 'var(--bg-accent-subtle)',
-                  padding: '1rem',
+                  padding: '0.95rem 1.05rem',
                   borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-secondary)',
                   border: '1px solid var(--border-subtle)',
-                  fontSize: '0.85rem',
+                  fontSize: '0.84rem',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700, color: 'var(--accent-light)', marginBottom: '0.35rem' }}>
-                  <ScaleIcon size={16} /> Equal-Weight Syndicate Rule
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.06em',
+                    color: 'var(--accent-green)',
+                    marginBottom: '0.4rem',
+                  }}
+                >
+                  <ScaleIcon size={14} /> Equal-Weight Rule (1–4 Monthly Goals)
                 </div>
                 <div style={{ color: 'var(--text-primary)' }}>
-                  Currently registered: <strong>{currentCount} goals</strong> ({currentWeight}% weight each).
+                  Currently registered:{' '}
+                  <strong className="num-tabular">
+                    {currentCount} {currentCount === 1 ? 'goal' : 'goals'}
+                  </strong>{' '}
+                  (<span className="num-tabular">{currentWeight}%</span> weight each).
                 </div>
                 <div style={{ color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
-                  With this new goal: <strong>{nextCount} goals</strong> ({nextWeight}% weight each).
+                  With this new goal:{' '}
+                  <strong className="num-tabular">
+                    {nextCount} {nextCount === 1 ? 'goal' : 'goals'}
+                  </strong>{' '}
+                  (<span className="num-tabular">{nextWeight}%</span> weight each).
+                  {nextCount > 4 && (
+                    <span style={{ color: 'var(--status-warning)', fontWeight: 600 }}>
+                      {' '}· Tip: 1–4 focused goals keeps execution crisp.
+                    </span>
+                  )}
                 </div>
               </div>
             )}
 
             {errorMsg && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--status-critical)', fontSize: '0.85rem', background: 'var(--status-critical-bg)', padding: '0.65rem 0.85rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--status-critical)' }}>
+              <div
+                role="alert"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  color: 'var(--status-critical)',
+                  fontSize: '0.85rem',
+                  background: 'var(--status-critical-bg)',
+                  padding: '0.7rem 0.9rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--status-critical-border)',
+                }}
+              >
                 <AlertTriangleIcon size={16} /> {errorMsg}
               </div>
             )}
 
             {successMsg && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--status-safe)', fontSize: '0.85rem', background: 'var(--status-safe-bg)', padding: '0.65rem 0.85rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--status-safe)' }}>
+              <div
+                role="status"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem',
+                  color: 'var(--status-safe)',
+                  fontSize: '0.85rem',
+                  background: 'var(--status-safe-bg)',
+                  padding: '0.7rem 0.9rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--status-safe-border)',
+                }}
+              >
                 <CheckCircleIcon size={16} /> {successMsg}
               </div>
             )}
@@ -544,72 +787,156 @@ export default function RegisterGoalsPage() {
               type="submit"
               disabled={loading || (isLocked && goalType === 'MONTHLY')}
               className="btn btn-primary"
-              style={{ padding: '0.85rem', fontSize: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
+              style={{ padding: '0.85rem 1.25rem', fontSize: '0.95rem' }}
             >
               {loading ? (
                 'Registering...'
               ) : isLocked && goalType === 'MONTHLY' ? (
                 <>
-                  <LockIcon size={16} /> Registration Closed (Opens on Day {cutoffDay})
+                  <LockIcon size={15} /> Monthly Registration Closed (Opens on Day {cutoffDay})
                 </>
+              ) : goalType === 'YEARLY' ? (
+                `+ Save ${displayYear} Yearly Objective`
               ) : session?.isAdmin && !cycleInfo.isRegistrationDay ? (
                 '+ Register Goal (Admin Override)'
               ) : (
-                '+ Register Goal (Open Today!)'
+                '+ Register Monthly Goal'
               )}
             </button>
           </form>
-        </div>
+        </section>
 
-        {/* Existing Registered Goals */}
-        <div className="card">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '1rem' }}>
-            <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'var(--bg-accent-subtle)', color: 'var(--accent-light)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <CalendarIcon size={18} />
+        {/* Existing Registered Goals — Flat Hairline Rows */}
+        <section className="spatial-panel" style={{ padding: '1.45rem 1.65rem' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '0.75rem',
+              paddingBottom: '0.95rem',
+              borderBottom: '1px solid var(--border-subtle)',
+            }}
+          >
+            <div>
+              <div
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: '0.7rem',
+                  fontWeight: 600,
+                  letterSpacing: '0.08em',
+                  textTransform: 'uppercase',
+                  color: 'var(--text-muted)',
+                  marginBottom: '0.2rem',
+                }}
+              >
+                Committed for {monthName}
+              </div>
+              <h2 className="font-display" style={{ fontSize: '1.22rem', fontWeight: 800 }}>
+                Registered Goals (<span className="num-tabular">{existingGoals.length}</span>)
+              </h2>
             </div>
-            <h2 style={{ fontSize: '1.15rem', fontWeight: 700 }}>
-              Registered Goals for {monthName} ({existingGoals.length})
-            </h2>
+
+            {session?.memberId && selectedMemberId === session.memberId && existingGoals.length > 0 && (
+              <Link
+                href={`/member/${session.memberId}`}
+                className="btn btn-secondary"
+                style={{ padding: '0.4rem 0.85rem', fontSize: '0.8rem' }}
+              >
+                Update Existing Goals →
+              </Link>
+            )}
           </div>
 
+          {yearlyGoal && (
+            <div
+              style={{
+                marginTop: '1rem',
+                marginBottom: '0.5rem',
+                padding: '0.85rem 1rem',
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--bg-secondary)',
+                border: '1px solid var(--border-subtle)',
+                borderLeft: '3px solid var(--accent)',
+              }}
+            >
+              <div
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: '0.68rem',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.07em',
+                  color: 'var(--accent)',
+                  marginBottom: '0.2rem',
+                }}
+              >
+                {displayYear} Yearly Objective{yearlyGoal.deadline ? ` · Target ${yearlyGoal.deadline}` : ''}
+              </div>
+              <div style={{ fontWeight: 700, fontSize: '0.94rem', color: 'var(--text-primary)' }}>
+                {yearlyGoal.title}
+              </div>
+              {yearlyGoal.target && (
+                <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.18rem', lineHeight: 1.45 }}>
+                  {yearlyGoal.target}
+                </p>
+              )}
+            </div>
+          )}
+
           {existingGoals.length === 0 ? (
-            <p style={{ color: 'var(--text-muted)' }}>No monthly goals registered for this member yet.</p>
+            <p style={{ color: 'var(--text-muted)', padding: '1.1rem 0 0.25rem', fontSize: '0.88rem' }}>
+              No monthly goals registered for this member yet.
+            </p>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <div>
               {existingGoals.map((g, idx) => (
                 <div
                   key={g.id}
+                  className="hairline-row"
                   style={{
                     display: 'flex',
-                    alignItems: 'center',
+                    alignItems: 'flex-start',
                     justifyContent: 'space-between',
-                    padding: '0.85rem 1rem',
-                    background: 'var(--bg-input)',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-subtle)',
+                    gap: '0.85rem',
+                    padding: '0.95rem 0',
+                    borderBottom:
+                      idx === existingGoals.length - 1 ? 'none' : '1px solid var(--border-subtle)',
                   }}
                 >
-                  <div>
-                    <span style={{ fontWeight: 700, marginRight: '0.5rem', color: 'var(--accent-light)' }}>
-                      #{idx + 1}
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem', minWidth: 0, flex: 1 }}>
+                    <span
+                      className="num-tabular"
+                      style={{
+                        fontFamily: 'var(--font-mono)',
+                        fontWeight: 700,
+                        fontSize: '0.78rem',
+                        color: 'var(--text-muted)',
+                        paddingTop: '0.16rem',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {String(idx + 1).padStart(2, '0')}
                     </span>
-                    <strong style={{ fontSize: '0.95rem' }}>{g.title}</strong>
-                    {g.target && (
-                      <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
-                        {g.target}
-                      </p>
-                    )}
+                    <div style={{ minWidth: 0 }}>
+                      <strong style={{ fontSize: '0.95rem', color: 'var(--text-primary)' }}>{g.title}</strong>
+                      {g.target && (
+                        <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.2rem', lineHeight: 1.45 }}>
+                          {g.target}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                  <span className="badge badge-safe">
+                  <span className="badge badge-safe num-tabular">
                     {Math.round(100 / existingGoals.length)}% weight
                   </span>
                 </div>
               ))}
             </div>
           )}
-        </div>
+        </section>
       </main>
     </div>
   );
 }
-

@@ -60,8 +60,25 @@ export interface MonthlySnapshot {
   percent: number;
   penalty: number;
   score: number;
+  isLocked?: boolean;
   closedAt: string;
   member?: Member;
+}
+
+export type CycleStatus = 'active' | 'grace' | 'closed' | 'future';
+
+export interface MonthCycleState {
+  month: number;
+  status: CycleStatus;
+  isActiveCycle: boolean;
+  isPreviousCycle: boolean;
+  inGraceWindow: boolean;
+  graceDaysLeft: number;
+  isFormallyLocked: boolean;
+  canEditProgress: boolean;
+  recalculatesScoring: boolean;
+  cycleLabel: string;
+  reason?: string;
 }
 
 export interface PenaltyLedgerEntry {
@@ -104,6 +121,7 @@ export interface AuditLogEntry {
   actor?: Member;
   targetMember?: Member;
   reactions?: Record<string, number>;
+  userReactions?: Record<string, boolean>;
 }
 
 export interface TeamSettings {
@@ -111,6 +129,7 @@ export interface TeamSettings {
   passwordHash: string;
   adminPasswordHash: string;
   cutoffDay: number;
+  graceDays?: number;
   thresholds: PenaltyThresholds;
   penaltyPoints: PenaltyPointValues;
   penaltyThreshold: number;
@@ -152,8 +171,16 @@ export interface MemberDashboardData {
   penaltyPoints: number;
   yearlyScore: number;
   currentMonthScore?: number;
+  liveGoalPercent?: number;
+  monthPenalty?: number;
+  activePenalty?: number;
+  lockedPenaltyPoints?: number;
+  activeGoalCount?: number;
+  snapshotPercent?: number | null;
+  isSnapshotLocked?: boolean;
   goalCount: number;
   status: 'safe' | 'warning' | 'danger' | 'critical';
+  isCompleteForPrize?: boolean;
   goals?: Goal[];
 }
 

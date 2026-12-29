@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/session';
-import { writeAuditLog } from '@/lib/audit';
+import { resolveAuditActorId, writeAuditLog } from '@/lib/audit';
+import { parseJsonObject } from '@/lib/http';
+import { isStrictInt, validateThresholds, validatePenaltyPoints } from '@/lib/validation';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +23,9 @@ export async function GET() {
     }
 
     // REDACT sensitive bcrypt password hashes before sending to client
-    const { passwordHash, adminPasswordHash, ...safeSettings } = settings;
+    const { passwordHash: _passwordHash, adminPasswordHash: _adminPasswordHash, ...safeSettings } = settings;
+    void _passwordHash;
+    void _adminPasswordHash;
     return NextResponse.json({ settings: safeSettings });
   } catch (error) {
     console.error('Fetch settings error:', error);
@@ -36,56 +40,144 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'Admin authorization required' }, { status: 403 });
     }
 
-    const body = await request.json();
-    const existing = await prisma.teamSettings.findUnique({ where: { id: 'singleton' } });
+    const parsed = await parseJsonObject(request);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
 
-    // Validate cutoffDay bounds
-    let validCutoff = existing?.cutoffDay;
+    // Validate only the fields present in the partial PATCH payload before entering the transaction
+    const updateData: {
+      cutoffDay?: number;
+      graceDays?: number;
+      thresholds?: string;
+      penaltyPoints?: string;
+      penaltyThreshold?: number;
+      pinsEnabled?: boolean;
+      selfEditOnly?: boolean;
+    } = {};
+
     if (body.cutoffDay !== undefined) {
-      const c = Number(body.cutoffDay);
-      if (isNaN(c) || c < 1 || c > 28) {
+      if (!isStrictInt(body.cutoffDay, 1, 28)) {
         return NextResponse.json({ error: 'Cutoff day must be an integer between 1 and 28' }, { status: 400 });
       }
-      validCutoff = Math.round(c);
+      updateData.cutoffDay = body.cutoffDay;
     }
 
-    // Validate penaltyThreshold
-    let validThreshold = existing?.penaltyThreshold;
-    if (body.penaltyThreshold !== undefined) {
-      const t = Number(body.penaltyThreshold);
-      if (isNaN(t) || t <= 0) {
-        return NextResponse.json({ error: 'Penalty threshold must be a positive integer' }, { status: 400 });
+    if (body.graceDays !== undefined) {
+      if (!isStrictInt(body.graceDays, 0, 14)) {
+        return NextResponse.json({ error: 'Grace window must be an integer between 0 and 14 days' }, { status: 400 });
       }
-      validThreshold = Math.round(t);
+      updateData.graceDays = body.graceDays;
     }
 
-    const updated = await prisma.teamSettings.update({
-      where: { id: 'singleton' },
-      data: {
-        cutoffDay: validCutoff,
-        thresholds: body.thresholds !== undefined ? JSON.stringify(body.thresholds) : existing?.thresholds,
-        penaltyPoints: body.penaltyPoints !== undefined ? JSON.stringify(body.penaltyPoints) : existing?.penaltyPoints,
-        penaltyThreshold: validThreshold,
-        pinsEnabled: body.pinsEnabled !== undefined ? Boolean(body.pinsEnabled) : existing?.pinsEnabled,
-        selfEditOnly: body.selfEditOnly !== undefined ? Boolean(body.selfEditOnly) : existing?.selfEditOnly,
-      },
-    });
+    if (body.penaltyThreshold !== undefined) {
+      if (!isStrictInt(body.penaltyThreshold, 1, 10000)) {
+        return NextResponse.json({ error: 'Penalty threshold must be an integer between 1 and 10000' }, { status: 400 });
+      }
+      updateData.penaltyThreshold = body.penaltyThreshold;
+    }
 
-    if (session.memberId) {
-      await writeAuditLog({
-        actorId: session.memberId,
-        entity: 'settings',
-        entityId: 'singleton',
-        action: 'override',
-        oldValue: existing ? { cutoffDay: existing.cutoffDay, pinsEnabled: existing.pinsEnabled } : null,
-        newValue: { cutoffDay: updated.cutoffDay, pinsEnabled: updated.pinsEnabled },
+    if (body.pinsEnabled !== undefined) {
+      if (typeof body.pinsEnabled !== 'boolean') {
+        return NextResponse.json({ error: 'pinsEnabled must be a boolean' }, { status: 400 });
+      }
+      updateData.pinsEnabled = body.pinsEnabled;
+    }
+
+    if (body.selfEditOnly !== undefined) {
+      if (typeof body.selfEditOnly !== 'boolean') {
+        return NextResponse.json({ error: 'selfEditOnly must be a boolean' }, { status: 400 });
+      }
+      updateData.selfEditOnly = body.selfEditOnly;
+    }
+
+    if (body.thresholds !== undefined) {
+      if (!validateThresholds(body.thresholds)) {
+        return NextResponse.json(
+          { error: 'Thresholds must specify safe > warning >= danger within 0–100' },
+          { status: 400 }
+        );
+      }
+      const t = body.thresholds as { safe: number; warning: number; danger: number };
+      updateData.thresholds = JSON.stringify({
+        safe: t.safe,
+        warning: t.warning,
+        danger: t.danger,
       });
     }
 
-    // Strip password hashes from response
-    const { passwordHash, adminPasswordHash, ...safeUpdated } = updated;
+    if (body.penaltyPoints !== undefined) {
+      if (!validatePenaltyPoints(body.penaltyPoints)) {
+        return NextResponse.json(
+          { error: 'Penalty points must specify integers (0–1000) for safe, warning, danger, and notStarted' },
+          { status: 400 }
+        );
+      }
+      const p = body.penaltyPoints as {
+        safe: number;
+        warning: number;
+        danger: number;
+        notStarted: number;
+      };
+      updateData.penaltyPoints = JSON.stringify({
+        safe: p.safe,
+        warning: p.warning,
+        danger: p.danger,
+        notStarted: p.notStarted,
+      });
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const existing = await tx.teamSettings.findUnique({ where: { id: 'singleton' } });
+      if (!existing) {
+        throw new Error('SETTINGS_NOT_FOUND');
+      }
+
+      const upd =
+        Object.keys(updateData).length > 0
+          ? await tx.teamSettings.update({
+              where: { id: 'singleton' },
+              data: updateData,
+            })
+          : existing;
+
+      const actorId = await resolveAuditActorId(tx, session.memberId);
+      if (actorId && Object.keys(updateData).length > 0) {
+        await writeAuditLog(
+          {
+            actorId,
+            entity: 'settings',
+            entityId: 'singleton',
+            action: 'override',
+            oldValue: {
+              cutoffDay: existing.cutoffDay,
+              graceDays: existing.graceDays,
+              pinsEnabled: existing.pinsEnabled,
+              selfEditOnly: existing.selfEditOnly,
+              penaltyThreshold: existing.penaltyThreshold,
+            },
+            newValue: {
+              cutoffDay: upd.cutoffDay,
+              graceDays: upd.graceDays,
+              pinsEnabled: upd.pinsEnabled,
+              selfEditOnly: upd.selfEditOnly,
+              penaltyThreshold: upd.penaltyThreshold,
+            },
+          },
+          tx
+        );
+      }
+
+      return upd;
+    });
+
+    const { passwordHash: _p, adminPasswordHash: _ap, ...safeUpdated } = updated;
+    void _p;
+    void _ap;
     return NextResponse.json({ success: true, settings: safeUpdated });
-  } catch (error) {
+  } catch (error: unknown) {
+    if (error instanceof Error && error.message === 'SETTINGS_NOT_FOUND') {
+      return NextResponse.json({ error: 'Settings not initialized' }, { status: 404 });
+    }
     console.error('Update settings error:', error);
     return NextResponse.json({ error: 'Failed to update settings' }, { status: 500 });
   }

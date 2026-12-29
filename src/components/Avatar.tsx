@@ -13,7 +13,7 @@ interface AvatarProps {
 
 export function Avatar({
   name,
-  color = '#6366f1',
+  color = 'var(--accent)',
   size = 'md',
   status,
   showStatusRing = false,
@@ -38,12 +38,18 @@ export function Avatar({
 
   const getRingColor = () => {
     switch (status) {
-      case 'gold': return '#fbbf24';
-      case 'safe': return 'var(--status-safe)';
-      case 'warning': return 'var(--status-warning)';
-      case 'danger': return 'var(--status-danger)';
-      case 'critical': return 'var(--status-critical)';
-      default: return 'transparent';
+      case 'gold':
+        return 'var(--accent-warm)';
+      case 'safe':
+        return 'var(--status-safe)';
+      case 'warning':
+        return 'var(--status-warning)';
+      case 'danger':
+        return 'var(--status-danger)';
+      case 'critical':
+        return 'var(--status-critical)';
+      default:
+        return 'transparent';
     }
   };
 
@@ -64,7 +70,7 @@ export function Avatar({
           height: dimension,
           borderRadius: '50%',
           background: color,
-          color: '#ffffff',
+          color: color === 'var(--accent)' ? 'var(--cta-text)' : '#ffffff',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -72,7 +78,7 @@ export function Avatar({
           fontSize,
           boxShadow: showStatusRing
             ? `0 0 0 ${ringWidth} ${ringColor}`
-            : '0 1px 3px rgba(0, 0, 0, 0.1)',
+            : 'var(--shadow-sm)',
           userSelect: 'none',
           flexShrink: 0,
           transition: 'var(--transition)',
@@ -91,16 +97,16 @@ export function Avatar({
             width: '18px',
             height: '18px',
             borderRadius: '50%',
-            background: '#fbbf24',
-            color: '#78350f',
+            background: 'var(--accent-warm)',
+            color: 'var(--cta-text)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
+            boxShadow: 'var(--shadow-sm)',
           }}
           title="Team Leader"
         >
-          <CrownIcon size={11} color="#78350f" />
+          <CrownIcon size={11} color="var(--cta-text)" />
         </div>
       )}
     </div>

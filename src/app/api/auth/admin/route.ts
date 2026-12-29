@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/session';
-import { checkRateLimit, recordFailedAttempt, resetRateLimit, getClientIp } from '@/lib/rateLimit';
+import { parseJsonObject } from '@/lib/http';
+import { checkRateLimit, recordFailedAttempt, resetRateLimit, getBlockedResetTime, getClientIp } from '@/lib/rateLimit';
 
 export async function POST(request: Request) {
   try {
@@ -12,19 +13,24 @@ export async function POST(request: Request) {
     }
 
     const ip = getClientIp(request);
-    const rateLimitKey = `admin:${ip}`;
+    const ipRateLimitKey = `admin:${ip}`;
+    const globalRateLimitKey = 'admin:global';
 
-    // Rate limiting: max 5 failed attempts per 15 min
-    const limitStatus = checkRateLimit(rateLimitKey, 5, 15 * 60 * 1000);
-    if (!limitStatus.allowed) {
-      const waitMinutes = Math.ceil((limitStatus.resetTime - Date.now()) / 60000);
+    // Dual rate limiting: max 5 per IP, 15 globally per 15 min
+    const ipLimit = checkRateLimit(ipRateLimitKey, 5, 15 * 60 * 1000);
+    const globalLimit = checkRateLimit(globalRateLimitKey, 15, 15 * 60 * 1000);
+    if (!ipLimit.allowed || !globalLimit.allowed) {
+      const resetTime = getBlockedResetTime(ipLimit, globalLimit);
+      const waitMinutes = Math.max(1, Math.ceil((resetTime - Date.now()) / 60000));
       return NextResponse.json(
         { error: `Too many failed admin attempts. Locked out for ${waitMinutes} minute(s).` },
         { status: 429 }
       );
     }
 
-    const { password } = await request.json();
+    const parsed = await parseJsonObject(request);
+    if (!parsed.ok) return parsed.response;
+    const { password } = parsed.data;
 
     if (!password || typeof password !== 'string') {
       return NextResponse.json({ error: 'Admin password is required' }, { status: 400 });
@@ -38,18 +44,22 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Settings not initialized' }, { status: 500 });
     }
 
-    // Async bcrypt comparison
+    // Reserve attempt synchronously before async bcrypt to close concurrent burst bypass
+    const ipFailure = recordFailedAttempt(ipRateLimitKey, 5, 15 * 60 * 1000);
+    const globalFailure = recordFailedAttempt(globalRateLimitKey, 15, 15 * 60 * 1000);
+
     const isMatch = await bcrypt.compare(password, settings.adminPasswordHash);
     if (!isMatch) {
-      const failure = recordFailedAttempt(rateLimitKey, 5, 15 * 60 * 1000);
+      const remaining = Math.min(ipFailure.remaining, globalFailure.remaining);
       return NextResponse.json(
-        { error: `Incorrect admin password. ${failure.remaining} attempt(s) remaining.` },
+        { error: `Incorrect admin password. ${remaining} attempt(s) remaining.` },
         { status: 401 }
       );
     }
 
-    // Reset rate limit on success
-    resetRateLimit(rateLimitKey);
+    // Reset rate limits on success
+    resetRateLimit(ipRateLimitKey);
+    resetRateLimit(globalRateLimitKey);
 
     session.isAdmin = true;
     await session.save();

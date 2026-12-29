@@ -5,14 +5,30 @@
 import { PenaltyThresholds, PenaltyPointValues } from '@/types';
 
 /**
- * Calculate the equal-weight average of monthly goal progress.
+ * Calculate the exact unrounded equal-weight average of monthly goal progress.
+ * Returns 0 if no goals exist.
+ */
+export function calculateRawMonthlyPercent(goalProgressValues: number[]): number {
+  if (goalProgressValues.length === 0) return 0;
+  const sum = goalProgressValues.reduce((acc, val) => acc + val, 0);
+  return sum / goalProgressValues.length;
+}
+
+/**
+ * Calculate the rounded equal-weight average of monthly goal progress (for display & score).
  * Each goal has equal weight: N goals = 100/N% weight each.
  * Returns 0 if no goals exist.
  */
 export function calculateMonthlyPercent(goalProgressValues: number[]): number {
-  if (goalProgressValues.length === 0) return 0;
-  const sum = goalProgressValues.reduce((acc, val) => acc + val, 0);
-  return Math.round(sum / goalProgressValues.length);
+  return Math.round(calculateRawMonthlyPercent(goalProgressValues));
+}
+
+/**
+ * Returns true only when at least one goal exists and EVERY goal is literally at 100%.
+ * Prevents premature rounding (e.g. [100, 99] -> 99.5 -> 100) from falsely unlocking 100% rewards.
+ */
+export function isAllGoalsComplete(goalProgressValues: number[]): boolean {
+  return goalProgressValues.length > 0 && goalProgressValues.every((v) => v === 100);
 }
 
 /**
@@ -23,20 +39,17 @@ export function calculateMonthlyPercent(goalProgressValues: number[]): number {
  * - 50% to < 75% → 5 (warning)
  * - > 0% to < 50% → 10 (danger)
  * - 0% with no progress recorded → 25 (not started)
- *
- * "Not started" means 0% AND no progress updates were ever recorded.
  */
 export function calculatePenalty(
   percent: number,
-  hasAnyProgress: boolean,
+  _hasAnyProgress: boolean,
   thresholds: PenaltyThresholds,
   points: PenaltyPointValues
 ): number {
-  if (percent >= thresholds.safe) return points.safe;          // ≥ 75 → 0
-  if (percent >= thresholds.warning) return points.warning;    // 50–74 → 5
-  if (percent > thresholds.danger && hasAnyProgress) return points.danger; // 1–49 → 10
-  if (percent > 0) return points.danger;                       // > 0 but no updates → 10
-  return points.notStarted;                                    // 0 with no progress → 25
+  if (percent >= thresholds.safe) return points.safe;       // ≥ 75 → 0
+  if (percent >= thresholds.warning) return points.warning; // 50–74.99 → 5
+  if (percent > thresholds.danger) return points.danger;    // 0.01–49.99 → 10
+  return points.notStarted;                                 // 0 → 25
 }
 
 /**
@@ -52,7 +65,7 @@ export function calculateScore(percent: number, penalty: number): number {
  */
 export function getStatusFromPercent(
   percent: number,
-  hasAnyProgress: boolean,
+  _hasAnyProgress: boolean,
   thresholds: PenaltyThresholds
 ): 'safe' | 'warning' | 'danger' | 'critical' {
   if (percent >= thresholds.safe) return 'safe';

@@ -12,18 +12,25 @@ export function useFormDraft<T>(key: string, initialValue: T): [T, (val: T | ((p
   const [hasRestored, setHasRestored] = useState<boolean>(false);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(`tgt_draft_${key}`);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed !== null && parsed !== undefined) {
-          setData(parsed);
-          setHasRestored(true);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      try {
+        const saved = localStorage.getItem(`tgt_draft_${key}`);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed !== null && parsed !== undefined) {
+            setData(parsed);
+            setHasRestored(true);
+          }
         }
+      } catch (e) {
+        console.debug('Failed to read draft from localStorage', e);
       }
-    } catch (e) {
-      console.debug('Failed to read draft from localStorage', e);
-    }
+    });
+    return () => {
+      active = false;
+    };
   }, [key]);
 
   const updateDraft = (val: T | ((prev: T) => T)) => {

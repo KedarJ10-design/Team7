@@ -11,7 +11,9 @@ export async function GET() {
     if (!session.isLoggedIn) {
       return NextResponse.json({
         isLoggedIn: false,
+        memberId: null,
         member: null,
+        isAdmin: false,
       });
     }
 
@@ -33,7 +35,7 @@ export async function GET() {
       isLoggedIn: true,
       memberId: session.memberId || null,
       member,
-      isAdmin: session.isAdmin || member?.isAdmin || false,
+      isAdmin: Boolean(session.isAdmin),
     });
   } catch (error) {
     console.error('Session error:', error);

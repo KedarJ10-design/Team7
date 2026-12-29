@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS "TeamSettings" (
     "passwordHash" TEXT NOT NULL,
     "adminPasswordHash" TEXT NOT NULL,
     "cutoffDay" INTEGER NOT NULL DEFAULT 15,
+    "graceDays" INTEGER NOT NULL DEFAULT 3,
     "thresholds" TEXT NOT NULL DEFAULT '{"safe":75,"warning":50,"danger":0}',
     "penaltyPoints" TEXT NOT NULL DEFAULT '{"safe":0,"warning":5,"danger":10,"notStarted":25}',
     "penaltyThreshold" INTEGER NOT NULL DEFAULT 100,
@@ -82,6 +83,7 @@ CREATE TABLE IF NOT EXISTS "MonthlySnapshot" (
     "percent" REAL NOT NULL,
     "penalty" INTEGER NOT NULL,
     "score" REAL NOT NULL,
+    "isLocked" BOOLEAN NOT NULL DEFAULT true,
     "closedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "MonthlySnapshot_memberId_fkey" FOREIGN KEY ("memberId") REFERENCES "Member" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "MonthlySnapshot_yearId_fkey" FOREIGN KEY ("yearId") REFERENCES "Year" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
@@ -154,15 +156,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS "TeamReward_yearId_month_key" ON "TeamReward"(
 INSERT OR IGNORE INTO "Year" ("id", "label", "isActive") 
 VALUES ('cmvc6mk3u0000owsx4o52m1av', '2026', 1);
 
--- 4. Initial Seed: Team Settings
-INSERT OR REPLACE INTO "TeamSettings" (
-    "id", "passwordHash", "adminPasswordHash", "cutoffDay", "thresholds", 
+-- 4. Initial Seed: Team Settings (strictly non-destructive: ignores if already initialized)
+INSERT OR IGNORE INTO "TeamSettings" (
+    "id", "passwordHash", "adminPasswordHash", "cutoffDay", "graceDays", "thresholds", 
     "penaltyPoints", "penaltyThreshold", "rewardTiersEnabled", "selfEditOnly", "pinsEnabled", "timezone"
 ) VALUES (
     'singleton',
     '$2b$10$5hrGjCmWuay4AOwB8T92deBqte9Ct9MHVCJ/oh7bc3lJdzYpJfvFS',
     '$2b$10$3tWkNbLcUxDq2rjkrifcCOGsiSZplp/c3GgEAqCGJEoOmHj5XL6iG',
     15,
+    3,
     '{"safe":75,"warning":50,"danger":0}',
     '{"safe":0,"warning":5,"danger":10,"notStarted":25}',
     100,

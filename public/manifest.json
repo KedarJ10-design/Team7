@@ -4,8 +4,8 @@
   "description": "7 friends keeping each other accountable, hitting targets, and unlocking rewards.",
   "start_url": "/dashboard",
   "display": "standalone",
-  "background_color": "#080b11",
-  "theme_color": "#f43f5e",
+  "background_color": "#EDF1EA",
+  "theme_color": "#A65210",
   "orientation": "portrait-primary",
   "icons": [
     {

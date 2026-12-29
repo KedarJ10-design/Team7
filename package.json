@@ -7,7 +7,7 @@
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test tests/scoring.test.ts tests/security.test.ts tests/cycle.test.ts tests/logical_audit.test.ts tests/export_and_rollover.test.ts tests/pre_push_regression.test.ts",
+    "test": "tsx --test tests/scoring.test.ts tests/security.test.ts tests/cycle.test.ts tests/logical_audit.test.ts tests/export_and_rollover.test.ts tests/pre_push_regression.test.ts tests/bugfix_regression.test.ts",
     "seed": "tsx prisma/seed.ts",
     "db:setup": "prisma db push && tsx prisma/seed.ts",
     "db:reset": "prisma db push --force-reset && tsx prisma/seed.ts"
@@ -16,16 +16,18 @@
     "@libsql/client": "^0.18.0",
     "@prisma/adapter-libsql": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "@types/three": "^0.187.0",
     "bcryptjs": "^3.0.3",
     "clsx": "^2.1.1",
     "dotenv": "^18.0.8",
     "iron-session": "^9.0.1",
     "motion": "^14.7.1",
-    "next": "16.4.2",
+    "next": "^16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "recharts": "^3.10.1",
-    "tailwind-merge": "^3.7.0"
+    "tailwind-merge": "^3.7.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
@@ -33,7 +35,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.4.2",
+    "eslint-config-next": "^16.4.6",
     "prisma": "^7.10.1",
     "tsx": "^4.23.15",
     "typescript": "^5"

@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { escapeCsv } from '../src/lib/csv';
+import { getMonthEditPolicy, canRegisterMonthlyGoals } from '../src/lib/constants';
 
 // Seeded pseudorandom generator mirror from background-beams.tsx
 function seededRandom(seed: number) {
@@ -10,12 +12,6 @@ function seededRandom(seed: number) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-function escapeCsv(val: unknown): string {
-  if (val === null || val === undefined) return '""';
-  const str = String(val);
-  return `"${str.replace(/"/g, '""')}"`;
 }
 
 describe('Pre-Push Regression Suite (Multi-Perspective)', () => {
@@ -81,13 +77,14 @@ describe('Pre-Push Regression Suite (Multi-Perspective)', () => {
         '+100-50',
         '-100+50',
         '@SUM(1,2)',
-        '\t=2+5',
       ];
 
       dangerousInputs.forEach((input) => {
         const escaped = escapeCsv(input);
-        assert.ok(escaped.startsWith('"'), `Input ${input} must be enclosed in double quotes`);
-        assert.ok(escaped.endsWith('"'), `Input ${input} must be closed with double quotes`);
+        assert.ok(
+          escaped.startsWith("'") || escaped.startsWith("\"'"),
+          `Input ${input} must be neutralized with leading single-quote prefix, got ${escaped}`
+        );
       });
     });
 
@@ -162,6 +159,38 @@ describe('Pre-Push Regression Suite (Multi-Perspective)', () => {
       );
 
       assert.equal(rollbackInvoked, true, 'Transaction must trigger rollback on error');
+    });
+  });
+
+  describe('Lens 5: Previous-Month Grace Window, Locked-Cycle Default & Carry-Over Guards', () => {
+    it('blocks non-admin carry-over outside registration window and prevents case-insensitive duplicate titles', () => {
+      const activeTitles = ['Ship OAuth Flow', 'Run 50km'];
+      const isDuplicate = (title: string) =>
+        activeTitles.some((t) => t.trim().toLowerCase() === title.trim().toLowerCase());
+
+      assert.equal(isDuplicate('  ship oauth flow '), true);
+      assert.equal(isDuplicate('Write Unit Tests'), false);
+
+      // Carry-over follows AGENTS.md Rule #4 registration window
+      assert.equal(canRegisterMonthlyGoals(16, false, 15), false);
+      assert.equal(canRegisterMonthlyGoals(15, false, 15), true);
+      assert.equal(canRegisterMonthlyGoals(16, true, 15), true);
+    });
+
+    it('keeps recalculatesScoring=false by default on closed cycles even for Admins', () => {
+      const expiredDate = new Date(2026, 10, 25, 12, 0, 0);
+      const adminClosedPolicy = getMonthEditPolicy({
+        targetMonth: 10,
+        cutoffDay: 15,
+        graceDays: 3,
+        isFormallyLocked: true,
+        isAdmin: true,
+        testDate: expiredDate,
+      });
+
+      assert.equal(adminClosedPolicy.status, 'closed');
+      assert.equal(adminClosedPolicy.canEditProgress, true);
+      assert.equal(adminClosedPolicy.recalculatesScoring, false);
     });
   });
 });

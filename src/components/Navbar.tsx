@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { motion, useReducedMotion } from 'motion/react';
 import { useTheme } from './ThemeProvider';
+import { useAppShell } from './AppShell';
 import { Avatar } from './Avatar';
-import { CommandPalette } from './CommandPalette';
 import {
-  WatermelonIcon,
   TargetIcon,
   TrophyIcon,
   ActivityIcon,
@@ -15,6 +15,7 @@ import {
   EditIcon,
   LogOutIcon,
   UserSwitchIcon,
+  CheckCircleIcon,
 } from './ui/Icons';
 
 interface NavbarProps {
@@ -24,93 +25,178 @@ interface NavbarProps {
     avatarColor: string;
     isAdmin: boolean;
   } | null;
+  isLoggedIn?: boolean;
+  isAdmin?: boolean;
   onOpenRecap?: () => void;
 }
 
-export function Navbar({ currentMember, onOpenRecap }: NavbarProps) {
+function SunSvg() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="5" />
+      <line x1="12" y1="1" x2="12" y2="3" />
+      <line x1="12" y1="21" x2="12" y2="23" />
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+      <line x1="1" y1="12" x2="3" y2="12" />
+      <line x1="21" y1="12" x2="23" y2="12" />
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+    </svg>
+  );
+}
+
+function MoonSvg() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+    </svg>
+  );
+}
+
+function ShareRecapSvg() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+      <polyline points="16 6 12 2 8 6" />
+      <line x1="12" y1="2" x2="12" y2="15" />
+    </svg>
+  );
+}
+
+export function Navbar({ currentMember, isLoggedIn = false, isAdmin = false, onOpenRecap }: NavbarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { theme, toggleTheme } = useTheme();
-  const [isCommandOpen, setIsCommandOpen] = useState(false);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setIsCommandOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  const { refreshSession } = useAppShell();
+  const prefersReducedMotion = useReducedMotion();
 
   const handleLogout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    router.push('/');
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch (err) {
+      console.error('Logout request failed:', err);
+    } finally {
+      await refreshSession();
+      router.push('/');
+    }
   };
 
   const navItems = [
-    { label: 'Overview', href: '/dashboard', icon: <TargetIcon size={17} /> },
-    { label: 'Add Goal', href: '/goals/register', icon: <EditIcon size={17} /> },
-    { label: 'Leaderboard', href: '/leaderboard', icon: <TrophyIcon size={17} /> },
-    { label: 'Activity', href: '/activity', icon: <ActivityIcon size={17} /> },
-    { label: 'Admin', href: '/admin', icon: <SettingsIcon size={17} /> },
+    { label: 'Overview', href: '/dashboard', icon: <TargetIcon size={16} /> },
+    { label: 'Add Goal', href: '/goals/register', icon: <EditIcon size={16} /> },
+    { label: 'Leaderboard', href: '/leaderboard', icon: <TrophyIcon size={16} /> },
+    { label: 'Activity', href: '/activity', icon: <ActivityIcon size={16} /> },
+    { label: 'Admin', href: '/admin', icon: <SettingsIcon size={16} /> },
   ];
+
+  // For non-admin logged-in members, surface "My Goals" directly in mobile bottom nav
+  const mobileNavItems =
+    currentMember && !isAdmin && !currentMember.isAdmin
+      ? navItems.map((item) =>
+          item.href === '/admin'
+            ? {
+                label: 'My Goals',
+                href: `/member/${currentMember.id}`,
+                icon: <CheckCircleIcon size={17} />,
+              }
+            : item
+        )
+      : navItems;
 
   return (
     <>
-      {/* Top Navbar */}
+      {/* Top Spatial Frosted Glass Navbar */}
       <header className="navbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', minWidth: 0 }}>
+        <div className="navbar-left">
           <Link
             href="/dashboard"
             className="navbar-brand"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '0.6rem',
-              fontWeight: 800,
-              fontSize: '1.15rem',
-              letterSpacing: '-0.02em',
+              gap: '0.42rem',
               whiteSpace: 'nowrap',
               flexShrink: 0,
             }}
           >
-            <div
+            <span
+              className="font-display"
               style={{
-                width: '34px',
-                height: '34px',
-                borderRadius: '10px',
-                background: 'var(--bg-accent-subtle)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
+                fontWeight: 800,
+                color: 'var(--text-primary)',
+                fontSize: '1.16rem',
+                letterSpacing: '-0.025em',
+                lineHeight: 1,
               }}
             >
-              <WatermelonIcon size={22} />
-            </div>
-            <div style={{ display: 'inline-flex', alignItems: 'baseline', gap: '0.35rem' }}>
-              <span style={{ fontWeight: 800, color: 'var(--text-primary)', fontSize: '1.15rem' }}>
-                Team 7
-              </span>
-              <span className="navbar-brand-tag" style={{ fontSize: '0.75rem', color: 'var(--accent)', fontWeight: 700 }}>
-                Tracker
-              </span>
-            </div>
+              TEAM 7
+            </span>
+            <span
+              className="font-mono num-tabular"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '0.64rem',
+                fontWeight: 800,
+                background: 'var(--accent-highlight)',
+                color: 'var(--accent-highlight-ink)',
+                border: '1px solid var(--accent-green-border)',
+                padding: '0.14rem 0.36rem',
+                borderRadius: '5px',
+                letterSpacing: '0.04em',
+                lineHeight: 1.1,
+              }}
+            >
+              07
+            </span>
+            <span
+              className="navbar-brand-tag font-mono"
+              style={{
+                fontSize: '0.66rem',
+                color: 'var(--text-muted)',
+                fontWeight: 600,
+                textTransform: 'uppercase',
+                letterSpacing: '0.1em',
+                marginLeft: '0.15rem',
+                paddingLeft: '0.45rem',
+                borderLeft: '1px solid var(--border-card)',
+              }}
+            >
+              SYNDICATE
+            </span>
           </Link>
 
           {/* Desktop Navigation Links (Hidden on <= 768px) */}
-          <nav className="nav-links nav-links-desktop">
+          <nav className="nav-links nav-links-desktop" aria-label="Primary Navigation">
             {navItems.map((item) => {
-              const isActive = pathname === item.href;
+              const isActive = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href));
               return (
                 <Link
                   key={item.href}
                   href={item.href}
                   className={`nav-link ${isActive ? 'active' : ''}`}
                 >
-                  <span className="nav-icon" style={{ display: 'flex', alignItems: 'center' }}>
+                  {isActive && (
+                    <motion.span
+                      layoutId="nav-active-pill"
+                      className="nav-active-pill"
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0 }
+                          : { type: 'spring', stiffness: 420, damping: 32 }
+                      }
+                    />
+                  )}
+                  <span
+                    className="nav-icon"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      color: 'currentColor',
+                    }}
+                  >
                     {item.icon}
                   </span>
                   <span>{item.label}</span>
@@ -121,29 +207,30 @@ export function Navbar({ currentMember, onOpenRecap }: NavbarProps) {
         </div>
 
         {/* Right Action Controls */}
-        <div className="navbar-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexShrink: 0 }}>
-          {/* Spotlight Search (Cmd+K) Button */}
-          <button
-            onClick={() => setIsCommandOpen(true)}
-            className="btn btn-secondary navbar-btn-compact"
-            title="Spotlight Search & Actions (Press ⌘K or Ctrl+K)"
-            aria-label="Spotlight Search"
-            style={{ gap: '0.4rem' }}
-          >
-            <span style={{ fontSize: '0.85rem' }}>🔍</span>
-            <span className="btn-label-desktop" style={{ fontSize: '0.74rem', opacity: 0.75, fontFamily: 'monospace' }}>
-              ⌘K
-            </span>
-          </button>
+        <div className="navbar-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
+          {/* Optional Recap Trigger */}
+          {onOpenRecap && (
+            <button
+              type="button"
+              onClick={onOpenRecap}
+              className="btn btn-secondary navbar-btn-compact navbar-btn-recap"
+              title="Open Social Recap Card"
+              aria-label="Open Recap"
+            >
+              <ShareRecapSvg />
+              <span className="btn-label-desktop">Recap</span>
+            </button>
+          )}
 
-          {/* Theme Toggle Button */}
+          {/* Theme Toggle Button (Copper & Ring Green Light ↔ Mercedes-AMG Petronas Carbon Dark) */}
           <button
-            onClick={toggleTheme}
+            type="button"
+            onClick={(e) => toggleTheme(e)}
             className="btn btn-secondary navbar-btn-circle"
-            title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} mode`}
-            aria-label="Toggle theme"
+            title={`Switch to ${theme === 'dark' ? 'Copper & Emerald Light' : 'Mercedes F1 Carbon Dark'} mode`}
+            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
           >
-            {theme === 'dark' ? '☀️' : '🌙'}
+            {theme === 'dark' ? <SunSvg /> : <MoonSvg />}
           </button>
 
           {/* Current Member Controls */}
@@ -165,7 +252,7 @@ export function Navbar({ currentMember, onOpenRecap }: NavbarProps) {
                   <span className="navbar-member-name">
                     {currentMember.name}
                   </span>
-                  {currentMember.isAdmin && (
+                  {(isAdmin || currentMember.isAdmin) && (
                     <span className="navbar-admin-badge">
                       ADMIN
                     </span>
@@ -174,6 +261,7 @@ export function Navbar({ currentMember, onOpenRecap }: NavbarProps) {
               </Link>
 
               <button
+                type="button"
                 onClick={() => router.push('/pick-profile')}
                 className="btn btn-secondary navbar-btn-compact"
                 title="Switch to another member profile"
@@ -184,6 +272,40 @@ export function Navbar({ currentMember, onOpenRecap }: NavbarProps) {
               </button>
 
               <button
+                type="button"
+                onClick={handleLogout}
+                className="btn btn-secondary navbar-btn-compact"
+                title="Log out of Team 7"
+                aria-label="Exit"
+              >
+                <LogOutIcon size={14} />
+                <span className="btn-label-desktop">Exit</span>
+              </button>
+            </div>
+          ) : isLoggedIn ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+              {isAdmin && (
+                <Link
+                  href="/admin"
+                  className="navbar-member-pill"
+                  title="Admin session active"
+                  style={{ padding: '0.32rem 0.65rem' }}
+                >
+                  <span className="navbar-admin-badge">ADMIN</span>
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={() => router.push('/pick-profile')}
+                className="btn btn-secondary navbar-btn-compact"
+                title="Pick a member profile"
+                aria-label="Pick Profile"
+              >
+                <UserSwitchIcon size={14} />
+                <span className="btn-label-desktop">Pick Profile</span>
+              </button>
+              <button
+                type="button"
                 onClick={handleLogout}
                 className="btn btn-secondary navbar-btn-compact"
                 title="Log out of Team 7"
@@ -194,8 +316,12 @@ export function Navbar({ currentMember, onOpenRecap }: NavbarProps) {
               </button>
             </div>
           ) : (
-            <Link href="/" className="btn btn-primary" style={{ padding: '0.4rem 0.85rem', fontSize: '0.82rem' }}>
-              Login
+            <Link
+              href="/"
+              className="btn btn-primary"
+              style={{ padding: '0.42rem 0.95rem', fontSize: '0.82rem', borderRadius: 'var(--radius-full)' }}
+            >
+              Sign In
             </Link>
           )}
         </div>
@@ -203,8 +329,8 @@ export function Navbar({ currentMember, onOpenRecap }: NavbarProps) {
 
       {/* Mobile Bottom Navigation Bar (Visible only on screens <= 768px) */}
       <nav className="mobile-bottom-nav" aria-label="Mobile Navigation">
-        {navItems.map((item) => {
-          const isActive = pathname === item.href;
+        {mobileNavItems.map((item) => {
+          const isActive = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href));
           return (
             <Link
               key={item.href}
@@ -215,18 +341,21 @@ export function Navbar({ currentMember, onOpenRecap }: NavbarProps) {
                 {item.icon}
               </div>
               <span className="mobile-nav-label">{item.label}</span>
-              {isActive && <span className="mobile-nav-dot" />}
+              {isActive && (
+                <motion.span
+                  layoutId="mobile-nav-dot"
+                  className="mobile-nav-dot"
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0 }
+                      : { type: 'spring', stiffness: 420, damping: 32 }
+                  }
+                />
+              )}
             </Link>
           );
         })}
       </nav>
-
-      {/* Global Spotlight Command Palette (Cmd+K) */}
-      <CommandPalette
-        isOpen={isCommandOpen}
-        onClose={() => setIsCommandOpen(false)}
-        onOpenRecap={onOpenRecap}
-      />
     </>
   );
 }
