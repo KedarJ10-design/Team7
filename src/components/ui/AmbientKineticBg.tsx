@@ -26,9 +26,12 @@ export function AmbientKineticBg() {
         pointerEvents: 'none',
         zIndex: 0,
         overflow: 'hidden',
+        backgroundImage: 'var(--mesh-bg)',
       }}
     >
+      {/* Desktop Landscape Kinetic Aero SVG (> 768px) */}
       <svg
+        className="kinetic-svg-desktop"
         viewBox="0 0 1440 900"
         preserveAspectRatio="xMidYMid slice"
         fill="none"
@@ -37,7 +40,6 @@ export function AmbientKineticBg() {
         style={{
           width: '100%',
           height: '100%',
-          display: 'block',
         }}
       >
         <defs suppressHydrationWarning>
@@ -199,6 +201,148 @@ export function AmbientKineticBg() {
             opacity="0.24"
             className="kinetic-pulse-path"
             style={{ animationDuration: '28s', animationDelay: '-8s' }}
+            suppressHydrationWarning
+          />
+        </g>
+      </svg>
+
+      {/* Mobile Portrait Kinetic Aero SVG (<= 768px) — framed for 5.3"–6.7" portrait phones */}
+      <svg
+        className="kinetic-svg-mobile"
+        viewBox="0 0 430 932"
+        preserveAspectRatio="xMidYMid slice"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        suppressHydrationWarning
+        style={{
+          width: '100%',
+          height: '100%',
+        }}
+      >
+        <defs suppressHydrationWarning>
+          <linearGradient
+            id="kinetic-pulse-primary-m"
+            x1="0%"
+            y1="0%"
+            x2="100%"
+            y2="100%"
+            suppressHydrationWarning
+          >
+            <stop offset="0%" stopColor="var(--kinetic-bright)" stopOpacity="0" suppressHydrationWarning />
+            <stop offset="50%" stopColor="var(--kinetic-bright)" stopOpacity="0.82" suppressHydrationWarning />
+            <stop offset="100%" stopColor="var(--kinetic-bright)" stopOpacity="0" suppressHydrationWarning />
+          </linearGradient>
+          <linearGradient
+            id="kinetic-pulse-secondary-m"
+            x1="0%"
+            y1="100%"
+            x2="100%"
+            y2="0%"
+            suppressHydrationWarning
+          >
+            <stop offset="0%" stopColor="var(--kinetic-secondary)" stopOpacity="0" suppressHydrationWarning />
+            <stop offset="50%" stopColor="var(--kinetic-secondary)" stopOpacity="0.88" suppressHydrationWarning />
+            <stop offset="100%" stopColor="var(--kinetic-secondary)" stopOpacity="0" suppressHydrationWarning />
+          </linearGradient>
+        </defs>
+
+        {/* Portrait top-left & bottom-right orbital guide arcs (visible inside 430x932 frame) */}
+        <g stroke="var(--kinetic-primary)" fill="none" suppressHydrationWarning>
+          <path
+            d="M 215 -18 A 232 232 0 0 1 -18 215"
+            strokeWidth="1.4"
+            opacity="0.24"
+            suppressHydrationWarning
+          />
+          <path
+            d="M 155 -18 A 172 172 0 0 1 -18 155"
+            strokeWidth="1.2"
+            strokeDasharray="6 10"
+            opacity="0.20"
+            suppressHydrationWarning
+          />
+          <path
+            d="M 215 950 A 232 232 0 0 1 448 717"
+            strokeWidth="1.4"
+            opacity="0.24"
+            suppressHydrationWarning
+          />
+          <path
+            d="M 275 950 A 172 172 0 0 1 448 777"
+            strokeWidth="1.2"
+            strokeDasharray="5 9"
+            opacity="0.20"
+            suppressHydrationWarning
+          />
+        </g>
+
+        {/* 5 portrait-framed sweeping aero contour curves */}
+        <g stroke="var(--kinetic-primary)" fill="none" suppressHydrationWarning>
+          <path
+            d="M -40 165 C 110 95, 255 245, 470 140"
+            strokeWidth="1.45"
+            opacity="0.24"
+            suppressHydrationWarning
+          />
+          <path
+            d="M -40 355 C 130 275, 280 435, 470 325"
+            strokeWidth="1.5"
+            opacity="0.26"
+            suppressHydrationWarning
+          />
+          <path
+            d="M -40 545 C 120 470, 275 630, 470 520"
+            strokeWidth="1.4"
+            opacity="0.23"
+            suppressHydrationWarning
+          />
+          <path
+            d="M -40 745 C 130 675, 290 815, 470 715"
+            strokeWidth="1.45"
+            opacity="0.24"
+            suppressHydrationWarning
+          />
+          <path
+            d="M -25 880 C 125 650, 265 390, 455 110"
+            strokeWidth="1.35"
+            opacity="0.22"
+            suppressHydrationWarning
+          />
+        </g>
+
+        {/* 3 animated luminous mobile pulse trails */}
+        <g fill="none" strokeLinecap="round" suppressHydrationWarning>
+          <path
+            d="M -40 165 C 110 95, 255 245, 470 140"
+            pathLength={1000}
+            stroke="url(#kinetic-pulse-primary-m)"
+            strokeWidth="2.1"
+            strokeDasharray="175 825"
+            opacity="0.65"
+            className="kinetic-pulse-path"
+            style={{ animationDuration: '18s', animationDelay: '-3s' }}
+            suppressHydrationWarning
+          />
+          <path
+            d="M -40 545 C 120 470, 275 630, 470 520"
+            pathLength={1000}
+            stroke="url(#kinetic-pulse-primary-m)"
+            strokeWidth="2.1"
+            strokeDasharray="190 810"
+            opacity="0.65"
+            className="kinetic-pulse-path"
+            style={{ animationDuration: '24s', animationDelay: '-10s' }}
+            suppressHydrationWarning
+          />
+          <path
+            d="M -25 880 C 125 650, 265 390, 455 110"
+            pathLength={1000}
+            stroke="url(#kinetic-pulse-secondary-m)"
+            strokeWidth="1.9"
+            strokeDasharray="150 850"
+            opacity="0.46"
+            className="kinetic-pulse-path"
+            style={{ animationDuration: '28s', animationDelay: '-14s' }}
             suppressHydrationWarning
           />
         </g>

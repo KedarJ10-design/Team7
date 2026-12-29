@@ -319,7 +319,6 @@ function ArchitecturalSvgFallback({ theme }: { theme: 'light' | 'dark' }) {
         justifyContent: 'center',
         pointerEvents: 'none',
         userSelect: 'none',
-        transform: 'translateY(-3%)',
       }}
     >
       <svg
@@ -327,8 +326,8 @@ function ArchitecturalSvgFallback({ theme }: { theme: 'light' | 'dark' }) {
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         style={{
-          width: 'min(86%, 540px)',
-          height: 'min(86%, 540px)',
+          width: 'min(94%, 520px)',
+          height: 'min(94%, 520px)',
           overflow: 'visible',
         }}
       >
@@ -460,16 +459,23 @@ export function SyndicateOrbitalCanvas({
     const materialsToDispose: THREE.Material[] = [];
 
     try {
+      const isCompactViewport = window.innerWidth <= 900;
       renderer = new THREE.WebGLRenderer({
         antialias: true,
         alpha: true,
-        powerPreference: 'high-performance',
+        powerPreference: isCompactViewport ? 'default' : 'high-performance',
       });
 
       const gl = renderer.getContext();
       if (!gl) {
         throw new Error('WebGL context unavailable');
       }
+
+      const handleContextLost = (event: Event) => {
+        event.preventDefault();
+        setWebglFailed(true);
+      };
+      renderer.domElement.addEventListener('webglcontextlost', handleContextLost, false);
 
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -490,11 +496,23 @@ export function SyndicateOrbitalCanvas({
       const camera = new THREE.PerspectiveCamera(35, initialWidth / initialHeight, 0.1, 100);
       camera.position.set(0, 0, 14);
 
-      pmrem = new THREE.PMREMGenerator(renderer);
-      const roomEnv = new RoomEnvironment();
-      envRT = pmrem.fromScene(roomEnv, 0.04);
-      scene.environment = envRT.texture;
-      roomEnv.dispose();
+      // Mobile GPUs lacking float/half-float FBOs may throw in PMREMGenerator; degrade gracefully to studio lights
+      try {
+        pmrem = new THREE.PMREMGenerator(renderer);
+        const roomEnv = new RoomEnvironment();
+        envRT = pmrem.fromScene(roomEnv, 0.04);
+        scene.environment = envRT.texture;
+        roomEnv.dispose();
+      } catch {
+        if (envRT) {
+          envRT.dispose();
+          envRT = null;
+        }
+        if (pmrem) {
+          pmrem.dispose();
+          pmrem = null;
+        }
+      }
 
       // Studio lighting rig
       const keyLight = new THREE.DirectionalLight('#FFFDF9', 2.25);
@@ -660,8 +678,12 @@ export function SyndicateOrbitalCanvas({
         return nodePearlMat;
       };
 
-      const sharedUnitSphere = new THREE.SphereGeometry(1, 28, 28);
-      const sharedCollarGeo = new THREE.TorusGeometry(0.145, 0.012, 12, 48);
+      const sphereSegments = isCompactViewport ? 18 : 28;
+      const torusRadialSegs = isCompactViewport ? 16 : 24;
+      const torusTubularSegs = isCompactViewport ? 72 : 128;
+
+      const sharedUnitSphere = new THREE.SphereGeometry(1, sphereSegments, sphereSegments);
+      const sharedCollarGeo = new THREE.TorusGeometry(0.145, 0.012, 12, isCompactViewport ? 32 : 48);
       geometriesToDispose.push(sharedUnitSphere, sharedCollarGeo);
 
       RING_SPECS.forEach((spec, idx) => {
@@ -670,7 +692,7 @@ export function SyndicateOrbitalCanvas({
 
         const spinGroup = new THREE.Group();
 
-        const torusGeo = new THREE.TorusGeometry(spec.radius, spec.tube, 24, 128);
+        const torusGeo = new THREE.TorusGeometry(spec.radius, spec.tube, torusRadialSegs, torusTubularSegs);
         geometriesToDispose.push(torusGeo);
         const torusMesh = new THREE.Mesh(torusGeo, materialForRing(spec.role));
         spinGroup.add(torusMesh);
@@ -731,19 +753,20 @@ export function SyndicateOrbitalCanvas({
         const aspect = w / h;
         camera.aspect = aspect;
 
+        const isMobileStage = window.innerWidth <= 900;
         const boundingRadius = 3.72; // outermost ring 3.28 + node + tilt + slight Y offset
         const vFovRad = (camera.fov * Math.PI) / 180;
         const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
         const distV = boundingRadius / Math.sin(vFovRad / 2);
         const distH = boundingRadius / Math.sin(hFovRad / 2);
-        baseCameraZ = Math.max(distV, distH) * 1.16;
+        baseCameraZ = Math.max(distV, distH) * (isMobileStage ? 1.03 : 1.16);
         camera.position.z = baseCameraZ * (1 - unlockProgressRef.current * 0.12);
 
         const halfH = baseCameraZ * Math.tan(vFovRad / 2);
         const halfW = halfH * aspect;
         const maxSafeShift = Math.max(0, halfW - boundingRadius);
-        baseX = w >= 900 ? -Math.min(1.55, aspect * 0.85, maxSafeShift) : 0;
-        baseY = 0.14;
+        baseX = !isMobileStage && w >= 900 ? -Math.min(1.55, aspect * 0.85, maxSafeShift) : 0;
+        baseY = isMobileStage ? 0 : 0.14;
 
         astrolabeRoot.position.x = baseX;
         astrolabeRoot.position.y = baseY;
@@ -899,6 +922,7 @@ export function SyndicateOrbitalCanvas({
         if (envRT) envRT.dispose();
         if (pmrem) pmrem.dispose();
         if (renderer) {
+          renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
           renderer.dispose();
           if (renderer.domElement.parentNode === container) {
             container.removeChild(renderer.domElement);

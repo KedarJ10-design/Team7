@@ -60,6 +60,25 @@ function ThemeIcon({ theme }: { theme: 'light' | 'dark' }) {
 }
 
 const ENTRY_LAYER_STYLES = `
+  .entry-webgl-layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  .entry-theme-toggle {
+    position: fixed;
+    top: 1.5rem;
+    right: 1.5rem;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
   .entry-masthead-layer {
     position: absolute;
     bottom: clamp(2rem, 4vw, 3.25rem);
@@ -67,6 +86,15 @@ const ENTRY_LAYER_STYLES = `
     z-index: 10;
     pointer-events: none;
     max-width: 520px;
+  }
+
+  .entry-masthead-title {
+    font-size: clamp(2.75rem, 5.2vw, 4.9rem);
+    font-weight: 800;
+    line-height: 0.96;
+    letter-spacing: -0.03em;
+    color: var(--text-primary);
+    margin: 0;
   }
 
   .entry-masthead-dot {
@@ -85,13 +113,42 @@ const ENTRY_LAYER_STYLES = `
     margin-right: clamp(1.75rem, 5vw, 4.75rem);
   }
 
+  .entry-login-card {
+    width: 100%;
+    min-height: 485px;
+    padding: 3.25rem 2.15rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .entry-login-heading {
+    font-size: clamp(1.75rem, 2.5vw, 2.15rem);
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    line-height: 1.08;
+    color: var(--text-primary);
+    margin-bottom: 2.6rem;
+  }
+
   @media (max-width: 900px) {
     .entry-full-canvas {
+      min-height: 100dvh;
+      overflow-y: auto;
       flex-direction: column;
-      justify-content: flex-end;
+      justify-content: flex-start;
       align-items: center;
-      gap: 1.5rem;
-      padding: 5.25rem 1.25rem 2.25rem;
+      gap: 0.85rem;
+      padding: 3.6rem 1rem 1.75rem;
+    }
+
+    .entry-webgl-layer {
+      position: relative;
+      inset: auto;
+      width: 100%;
+      max-width: 420px;
+      height: clamp(205px, 33svh, 285px);
+      flex-shrink: 0;
     }
 
     .entry-masthead-layer {
@@ -99,12 +156,51 @@ const ENTRY_LAYER_STYLES = `
       bottom: auto;
       left: auto;
       width: 100%;
-      max-width: 372px;
+      max-width: 390px;
+      text-align: center;
       pointer-events: auto;
+    }
+
+    .entry-masthead-title {
+      font-size: clamp(1.85rem, 7.6vw, 2.5rem);
+      line-height: 1.02;
     }
 
     .entry-card-layer {
       margin-right: 0;
+      max-width: 390px;
+    }
+
+    .entry-login-card {
+      min-height: auto;
+      padding: 1.5rem 1.25rem;
+    }
+
+    .entry-login-heading {
+      font-size: clamp(1.35rem, 5.4vw, 1.65rem);
+      margin-bottom: 1.15rem;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .entry-theme-toggle {
+      top: 0.85rem;
+      right: 0.85rem;
+    }
+  }
+
+  @media (max-width: 380px) {
+    .entry-full-canvas {
+      padding: 3.35rem 0.75rem 1.35rem;
+      gap: 0.65rem;
+    }
+
+    .entry-webgl-layer {
+      height: clamp(180px, 30svh, 235px);
+    }
+
+    .entry-login-card {
+      padding: 1.25rem 1rem;
     }
   }
 `;
@@ -195,18 +291,8 @@ export default function LoginPage() {
     <main suppressHydrationWarning className="entry-full-canvas">
       <style>{ENTRY_LAYER_STYLES}</style>
 
-      {/* Layer 1 — Seamless Full-Viewport Interactive 3D 7-Ring Orbital Astrolabe */}
-      <div
-        aria-hidden="true"
-        style={{
-          position: 'absolute',
-          inset: 0,
-          width: '100%',
-          height: '100%',
-          zIndex: 1,
-          pointerEvents: 'none',
-        }}
-      >
+      {/* Layer 1 — Seamless Full-Viewport (Desktop) / Dedicated Top Stage (Mobile) Interactive 3D 7-Ring Orbital Astrolabe */}
+      <div aria-hidden="true" className="entry-webgl-layer">
         <SyndicateOrbitalCanvas
           theme={theme}
           pulseCount={pulseCount}
@@ -215,17 +301,7 @@ export default function LoginPage() {
       </div>
 
       {/* Layer 2 — Floating Top-Right Theme Toggle */}
-      <div
-        style={{
-          position: 'fixed',
-          top: '1.5rem',
-          right: '1.5rem',
-          zIndex: 30,
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem',
-        }}
-      >
+      <div className="entry-theme-toggle">
         <button
           type="button"
           onClick={(e) => toggleTheme(e)}
@@ -259,17 +335,7 @@ export default function LoginPage() {
 
       {/* Layer 3 — Bottom-Left Editorial Masthead */}
       <header aria-label="Team 7 Syndicate overview" className="entry-masthead-layer">
-        <h1
-          className="font-display"
-          style={{
-            fontSize: 'clamp(2.75rem, 5.2vw, 4.9rem)',
-            fontWeight: 800,
-            lineHeight: 0.96,
-            letterSpacing: '-0.03em',
-            color: 'var(--text-primary)',
-            margin: 0,
-          }}
-        >
+        <h1 className="font-display entry-masthead-title">
           <span style={{ display: 'block' }}>TEAM 7</span>
           <span style={{ display: 'block' }}>
             SYNDICATE
@@ -281,40 +347,22 @@ export default function LoginPage() {
       {/* Layer 4 — Floating Shaded Member Access Card */}
       <section aria-label="Member access login" className="entry-card-layer">
         <motion.div
-          className="login-focal-card animate-fade-in"
+          className="login-focal-card entry-login-card animate-fade-in"
           animate={
             prefersReducedMotion || shakeTrigger === 0
               ? { x: 0 }
               : { x: [0, -9, 9, -6, 6, -2, 0] }
           }
           transition={{ duration: 0.34, ease: 'easeOut' }}
-          style={{
-            width: '100%',
-            minHeight: '485px',
-            padding: '3.25rem 2.15rem',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'center',
-          }}
         >
-          <h2
-            className="font-display"
-            style={{
-              fontSize: 'clamp(1.75rem, 2.5vw, 2.15rem)',
-              fontWeight: 800,
-              letterSpacing: '-0.025em',
-              lineHeight: 1.08,
-              color: 'var(--text-primary)',
-              marginBottom: '2.6rem',
-            }}
-          >
+          <h2 className="font-display entry-login-heading">
             Member Access
           </h2>
 
           <form
             onSubmit={handleLogin}
             suppressHydrationWarning
-            style={{ display: 'flex', flexDirection: 'column', gap: '1.6rem' }}
+            style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}
           >
             <div>
               <label

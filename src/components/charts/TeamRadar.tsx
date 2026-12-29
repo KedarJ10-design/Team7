@@ -431,13 +431,13 @@ export function TeamRadar({
       </div>
 
       {/* Radar Telemetry Viewport */}
-      <div style={{ width: '100%', height: 390, position: 'relative' }}>
+      <div style={{ width: '100%', height: 'clamp(300px, 78vw, 390px)', position: 'relative' }}>
         <ResponsiveContainer width="100%" height="100%">
           <RadarChart
             cx="50%"
             cy="50%"
-            outerRadius="63%"
-            margin={{ top: 28, right: 58, bottom: 28, left: 58 }}
+            outerRadius="60%"
+            margin={{ top: 24, right: 42, bottom: 24, left: 42 }}
             data={chartData}
           >
             <defs>

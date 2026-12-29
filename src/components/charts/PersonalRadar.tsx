@@ -398,13 +398,13 @@ export function PersonalRadar({
       </div>
 
       {/* Radar Telemetry Viewport */}
-      <div style={{ width: '100%', height: 360, position: 'relative' }}>
+      <div style={{ width: '100%', height: 'clamp(285px, 74vw, 360px)', position: 'relative' }}>
         <ResponsiveContainer width="100%" height="100%">
           <RadarChart
             cx="50%"
             cy="50%"
-            outerRadius="65%"
-            margin={{ top: 26, right: 44, bottom: 26, left: 44 }}
+            outerRadius="61%"
+            margin={{ top: 22, right: 34, bottom: 22, left: 34 }}
             data={chartData}
           >
             <defs>

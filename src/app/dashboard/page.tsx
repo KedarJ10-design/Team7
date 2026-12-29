@@ -689,7 +689,7 @@ export default function DashboardPage() {
                 alignItems: 'center',
                 gap: '1.15rem',
                 flexWrap: 'wrap',
-                flex: '1 1 440px',
+                flex: '1 1 260px',
                 minWidth: 0,
               }}
             >
@@ -735,9 +735,9 @@ export default function DashboardPage() {
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '0.28rem',
-                  flex: '1 1 175px',
+                  flex: '1 1 160px',
                   maxWidth: '240px',
-                  minWidth: '160px',
+                  minWidth: '140px',
                 }}
               >
                 <div
